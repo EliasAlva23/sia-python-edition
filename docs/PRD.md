@@ -1,147 +1,222 @@
-# PRD — Documento de Requisitos del Producto
+# PRD — Documento de Requisitos del Producto (Ciencia de Datos e IA)
 
-**SIA · Sistema de Asistencia Inteligente — plataforma multi-institución**  
-Tech & Innovation Team · Institución inicial: IES N° 11  
-Versión: diciembre de 2026 · Estado: piloto en Streamlit Community Cloud  
+**SIA · Sistema de Asistencia Inteligente — plataforma multi-institución**
+
+Tech & Innovation Team · Tecnicatura Superior en Ciencia de Datos · Institución inicial: IES N° 11
+
+Versión: diciembre de 2026 · Esquema de datos v8 · Estado: piloto en Streamlit Community Cloud
 
 ---
 
-## 1. Resumen
+## 1. Resumen del producto
 
-SIA es una plataforma (SaaS) que varias instituciones de nivel superior usan con su propia identidad. Registra la asistencia de las clases con códigos QR firmados que cambian cada 10 segundos, muestra a docentes, estudiantes, Preceptoría y Rectoría la situación de cada cursada con gráficos fáciles de leer y alerta de forma temprana cuando un alumno puede perder la regularidad, combinando reglas de asistencia con un modelo de aprendizaje automático.
+SIA es una plataforma de marca blanca para instituciones de educación superior que convierte la asistencia a clase en un **activo de datos**. Captura cada presente en el momento, por canales validados criptográficamente; lo normaliza y lo guarda con trazabilidad completa; calcula indicadores y condiciones académicas con reglas explícitas, y los presenta a cada rol con visualizaciones pensadas para personas no técnicas. Sobre ese mismo dato, un modelo de aprendizaje automático estima el riesgo de que un alumno pierda la regularidad, con un análisis por reglas transparente como respaldo.
 
-## 2. Problema
+## 2. Objetivos del producto
 
-- La asistencia en papel es lenta, se pierde y no permite ver tendencias a tiempo.
-- Los alumnos no saben cuántas faltas les quedan antes de quedar libres.
-- Preceptoría necesita un comprobante formal por clase y un circuito ordenado de justificativos.
-- Rectoría no tiene una vista consolidada por carrera, docente y período.
-
-## 3. Objetivos
-
-| Objetivo | Indicador de éxito |
+| Objetivo | Métrica de éxito |
 |---|---|
-| Tomar asistencia en menos de 2 minutos por curso | Presentes registrados por QR, PIN o credencial desde el inicio de la clase |
-| Detectar riesgo de pérdida de regularidad antes del cierre del cuatrimestre | Alumnos alertados con al menos 3 clases de margen para recuperar |
-| Entregar a Preceptoría un comprobante por clase | PDF disponible para el 100 % de las clases cerradas |
-| Lectura inmediata de la situación | Cada panel analítico combina indicadores con gráficos de distinto tipo según el dato |
-| Usable desde cualquier celular o computadora | Cero scroll horizontal; acceso completo sin scroll en escritorio; escáner en webcams y smartphones |
+| Dato de asistencia completo y confiable desde el origen | 100 % de los registros con estado, método, autor y marca de tiempo; cero duplicados por alumno y clase |
+| Toma de asistencia rápida | Curso completo registrado mientras el QR está proyectado (menos de 2 minutos) |
+| Detección temprana del riesgo | Alumnos alertados con al menos 3 clases de margen para recuperar la regularidad |
+| Decisiones informadas por rol | Cada panel analítico responde sus preguntas clave con indicadores y gráficos adecuados al dato |
+| Transparencia | Toda alerta muestra sus motivos en lenguaje claro y el modo de cálculo (IA o reglas) |
 
-## 4. Usuarios
+## 3. Usuarios, roles y casos de uso analíticos
 
-| Rol | Necesidades principales |
+| Rol | Pregunta analítica principal | Caso de uso analítico |
+|---|---|---|
+| Estudiante | ¿Cómo estoy en cada materia y cuánto me falta? | Tarjetas por materia con barra y umbrales; evolución acumulada; estados semana a semana; avisos de faltas seguidas |
+| Docente | ¿Quién de mi curso está en riesgo y cómo viene la cursada? | Alerta de riesgo con IA o reglas; curva clase a clase; histograma; dispersión asistencia/faltas por nivel de riesgo; comparativa de 4 semanas; mapa de calor; ranking |
+| Preceptoría | ¿Cuál es la trayectoria de este alumno o docente? | Recorrido acumulado coloreado por estado; áreas apiladas semanales; curva clase a clase de las materias de un docente |
+| Rectoría | ¿Cómo está la institución por carrera, docente y período, y hacia dónde va? | Dona de condiciones; comparativa con el período anterior; histograma; condición por carrera; dispersión docente con línea guía; evolución temporal |
+| Administración general | ¿Qué funciones analíticas habilito y para quién? | Activación de la IA y de funciones por institución |
+
+## 4. Pipeline de datos
+
+El flujo del dato sigue cinco etapas:
+
+1. **Captura:** el registro nace en el aula por uno de seis métodos (sección 4.1).
+2. **Validación:** firma HMAC, ventana de tiempo, pertenencia del alumno a la materia, clase abierta y reglas de formato.
+3. **Normalización y persistencia:** limpieza de identificadores y nombres, estado derivado (presente o tarde) y guardado en SQLite con restricciones de unicidad.
+4. **Transformación:** `Materia.registros_df()` construye la tabla analítica alumno × clase con pandas, donde las clases dictadas sin registro se interpretan como **ausentes**.
+5. **Consumo:** indicadores, condiciones, gráficos, alertas, modelo de IA y exportaciones.
+
+### 4.1 Captura multi-canal
+
+| Método (valor en la base) | Nombre en la interfaz | Quién lo origina | Control |
+|---|---|---|---|
+| `qr_clase` | QR de clase | Estudiante | Firma HMAC-SHA256, ventana de 10 s (más 2 de gracia) |
+| `pin` | PIN | Estudiante | Mismo instante que el QR; 6 dígitos |
+| `qr_credencial` | QR credencial | Docente (escanea al alumno) | Credencial firmada; clase abierta del docente |
+| `manual` | Manual | Docente | DNI validado; alumno inscripto |
+| `preceptoria` | Preceptoría | Preceptoría | Vinculación con motivo obligatorio |
+| `justificativo` | Justificativo | Aprobación de Preceptoría o docente | Solo convierte ausencias; no pisa presentes |
+
+Conservar el método de cada registro permite auditar el canal, medir la adopción de cada uno y detectar patrones anómalos (por ejemplo, una proporción inusual de cargas manuales).
+
+### 4.2 Normalización
+
+| Dato | Regla |
 |---|---|
-| Docente | Crear materias, abrir y cerrar clases, proyectar el QR, ver quién está en riesgo, exportar la planilla y presentar sus justificativos. |
-| Estudiante | Dar presente en segundos, unirse a materias, conocer su situación y su historial, justificar ausencias y mostrar su credencial. |
-| Preceptoría | Dar de alta docentes e invitarlos, vincular alumnos a materias, resolver justificativos, registrar la asistencia docente y consultar historiales. |
-| Rectoría / Dirección | Ver la situación institucional por período, carrera y docente; gestionar carreras, materias, Preceptoría por carrera, personal y políticas académicas. |
-| Administración general | Dar de alta instituciones y su identidad, administrar roles y habilitar funciones. |
+| DNI | Se quitan puntos, espacios y guiones («40.111.222» → «40111222»); solo números; 8 o 9 dígitos para cuentas nuevas (para ingresar se aceptan también DNI de 7 dígitos) |
+| Nombres y apellidos | Obligatorios, solo letras; capitalización correcta con partículas en minúscula salvo al inicio («maría DE LOS ángeles» → «María de los Ángeles»); se respetan apóstrofos y guiones |
+| Correo | Opcional; formato validado; se guarda en minúsculas |
+| Fechas | Zona horaria institucional (`SIA_TZ`); «Desde» anterior o igual a «Hasta» en los períodos |
+| Estados | Valores cerrados con restricción `CHECK`: `presente`, `tarde`, `justificado`; el ausente se infiere |
+| Métodos | Valores cerrados con restricción `CHECK`; nombres en español solo en la presentación (`METODOS_REGISTRO`) |
 
-## 5. Requisitos funcionales
+### 4.3 Prevención de duplicados
 
-### 5.1 Cuentas y sesión
+- `UNIQUE (clase_id, estudiante_id)` en `asistencias`: el marcado es idempotente y una lectura repetida informa «ya tenía presente».
+- Una clase por materia y fecha.
+- Una persona por DNI en toda la plataforma: el alta de alguien existente solo le asigna el rol.
+- Justificativos: no se admiten dos presentaciones de la misma persona el mismo día.
+- Formularios con protección contra doble envío.
+
+### 4.4 Trazabilidad y tardanzas
+
+Cada registro guarda **quién** lo hizo (`registrado_por`), **cuándo** (`registrado_en`), **cómo** (`metodo`) y **con qué resultado** (`estado`). Las tardanzas se derivan con reglas explícitas: presente posterior al inicio más la tolerancia institucional, o posterior a la reapertura de la clase (`clases.reabierta`). Los justificativos conservan quién los resolvió y cuándo.
+
+### 4.5 Calidad de datos
+
+| Dimensión | Cómo se garantiza |
+|---|---|
+| Completitud | Campos obligatorios en pantalla y en el modelo; ausencias inferidas de las clases dictadas |
+| Validez | Restricciones `CHECK`, validaciones de formato y firmas criptográficas |
+| Unicidad | Restricciones `UNIQUE` e idempotencia |
+| Consistencia | Una sola definición de porcentaje y condición, usada en todos los paneles y reportes |
+| Oportunidad | El dato está disponible en el instante en que se registra |
+| Trazabilidad | Autor, momento y método de cada registro |
+
+## 5. Indicadores y reglas analíticas
+
+### 5.1 Porcentaje de asistencia
+
+`porcentaje = (presentes + tardes + justificados) / clases dictadas × 100`
+
+Se calcula por alumno y materia, y se agrega por materia, docente, carrera, institución y período (diario, semanal, mensual o anual).
+
+### 5.2 Condiciones
+
+| Condición | Regla | Color |
+|---|---|---|
+| Promociona | porcentaje ≥ umbral de promoción | Verde |
+| Regular | umbral de regularidad ≤ porcentaje < umbral de promoción | Azul |
+| Libre | porcentaje < umbral de regularidad | Rojo |
+
+Los umbrales los define Rectoría por defecto (por ejemplo, 75 % y 80 %) y pueden ajustarse por materia. Para quien está por debajo, el sistema calcula las **clases consecutivas que necesita** para volver a superar el umbral.
+
+### 5.3 Alertas tempranas de riesgo de regularidad
+
+Variables por alumno y materia, derivadas de su secuencia de asistencia (1 = asistió, 0 = faltó):
+
+| Variable | Definición |
+|---|---|
+| `pct_asistencia` | Porcentaje de asistencia |
+| `max_consecutivas` | Máximo de faltas seguidas |
+| `ausencias_recientes` | Faltas en las últimas 4 clases |
+| `tendencia` | Diferencia (en puntos) entre la segunda y la primera mitad de la cursada |
+| `racha_actual` | Faltas seguidas al día de hoy |
+| `n_clases` | Clases dictadas |
+
+Niveles:
+
+| Nivel | Regla |
+|---|---|
+| ALTO | Debajo del umbral, o 3 o más faltas consecutivas, o probabilidad estimada ≥ 60 % |
+| MEDIO | Probabilidad ≥ 35 %, o menos de 10 puntos por encima del umbral, o 2 faltas seguidas actuales |
+| BAJO | Ninguna de las anteriores |
+
+Cada alerta lista sus motivos («Asistencia 68 % < 75 %», «Viene faltando 2 clases seguidas», «Tendencia de asistencia en caída»). El estudiante ve un banner (rojo bajo el umbral, ámbar con faltas seguidas); el docente, un aviso rojo con la cantidad de alumnos en riesgo.
+
+### 5.4 Indicadores temporales y comparativos
+
+| Indicador | Construcción |
+|---|---|
+| Evolución temporal | Porcentaje por día, semana, mes o año, con la línea de regularidad como referencia |
+| Áreas apiladas semanales | Conteo por estado (presente, tarde, justificado, ausente) por semana; por mes si el período supera 150 días |
+| Curva clase a clase | Presentes / inscriptos de cada clase, en orden cronológico |
+| Recorrido acumulado | Porcentaje acumulado clase a clase, con cada punto coloreado por su estado |
+| Comparativa de períodos | Valor actual frente al período anterior por carrera (Rectoría) o últimas 4 semanas frente a las 4 anteriores por materia (docente) |
+| Histograma de distribución | Porcentajes de los alumnos en franjas de 10 puntos, coloreadas por condición |
+| Dispersión con línea guía | Un punto por persona; recta de tendencia por mínimos cuadrados para leer la relación entre dos variables (por ejemplo, asistencia del docente frente a la de sus alumnos) |
+
+## 6. Visualización y soporte a la decisión
+
+Principios aplicados para usuarios no técnicos:
+
+- **Un gráfico por pregunta:** se elige la forma según el dato (proporción → dona; evolución → línea; distribución → histograma; relación → dispersión; cambio → comparativa).
+- **Referencias visibles:** líneas de regularidad, marcas de umbral en las barras y línea guía de tendencia.
+- **Color con significado estable:** presente verde, tarde ámbar, justificado azul, ausente rojo; condiciones Promociona verde, Regular azul, Libre rojo; siempre acompañados de texto.
+- **Lenguaje cotidiano:** títulos que dicen qué se ve, textos de ayuda bajo cada gráfico, tooltips con el dato exacto en español («Semana del 03/11: 12 clases»).
+- **Accesibilidad:** contraste verificado en claro y oscuro, gráficos a todo el ancho en celulares y tablas que pasan a tarjetas.
+- **Del indicador a la acción:** cada alerta indica qué hacer («Necesitás asistir a las próximas 3 clases seguidas»); cada tabla se exporta a Excel o Google Drive para seguimiento.
+
+## 7. Modelo predictivo
+
+| Aspecto | Implementación actual |
+|---|---|
+| Algoritmo | Random Forest (scikit-learn): 300 árboles, profundidad máxima 6, `class_weight="balanced"` |
+| Variables | Las seis de la sección 5.3 |
+| Dataset | Instantáneas parciales del historial de cada alumno (a partir de la 3.ª clase), etiquetadas con el resultado final cargado por el docente o, si no existe, con el desenlace de la asistencia |
+| Validación | `StratifiedGroupKFold` agrupado por alumno, métrica AUC-ROC (evita que un mismo alumno esté en entrenamiento y prueba) |
+| Respaldo | Con menos de 30 muestras, una sola clase o la IA desactivada: función logística con pesos explícitos sobre las mismas variables (análisis por reglas) |
+| Explicabilidad | Importancia de cada variable (gráfico de barras) y motivos por alumno |
+
+## 8. Privacidad, seguridad y gobernanza del dato
+
+- **Minimización:** solo se piden DNI, nombre, apellido y correo opcional; no se solicita teléfono.
+- **Marco normativo:** tratamiento alineado con la Ley 25.326 de Protección de los Datos Personales: finalidad académica, acceso restringido por rol y posibilidad de baja.
+- **Control de acceso por rol e institución:** cada consulta se filtra por la institución activa y cada panel muestra solo lo que el rol necesita.
+- **Seguridad:** contraseñas con PBKDF2-HMAC-SHA256 (200 000 iteraciones y sal); tokens de sesión e invitación guardados solo como hash; QR, credenciales e invitaciones firmados con HMAC-SHA256.
+- **Separación de entornos:** la institución de demostración usa datos ficticios y está aislada de las reales.
+- **Integraciones con permiso mínimo:** Google Drive con alcance `drive.file`.
+- **Responsables del dato:** Rectoría define las políticas académicas, Preceptoría administra vínculos y justificativos, y la Administración general gestiona instituciones y roles.
+
+## 9. Límites de las alertas basadas en reglas y del modelo
+
+- Las reglas detectan **lo que ya ocurrió** (faltas acumuladas); no anticipan causas externas (salud, trabajo, transporte).
+- Sin resultados finales cargados, las etiquetas se derivan de la propia asistencia: el modelo aprende las reglas y su AUC resulta optimista.
+- Con pocas clases dictadas, la tendencia y los porcentajes son volátiles; por eso la IA exige un mínimo de historial.
+- La asistencia es un indicador **parcial** del desempeño académico: la alerta es una señal para conversar, no una sanción ni un pronóstico definitivo.
+- Las decisiones sobre la condición del alumno siguen las normas institucionales; el sistema informa, no decide.
+
+## 10. Hoja de ruta de Ciencia de Datos e IA
+
+| Etapa | Objetivo | Entregables |
+|---|---|---|
+| 1. Datos de calidad (cumplida) | Captura validada, normalizada y trazable | Esquema v8, pipeline y paneles actuales |
+| 2. Etiquetas reales | Resultados finales cargados de forma sistemática | Recordatorios al docente al cierre de cursada; reportes de completitud |
+| 3. Modelo calibrado | Probabilidades confiables y comparables | Calibración, validación temporal (entrenar en cuatrimestres anteriores), seguimiento de AUC y precisión por institución |
+| 4. Variables enriquecidas | Mayor poder predictivo | Día y horario, materia, carrera, carga de cursada, justificativos y tardanzas como variables |
+| 5. Explicabilidad individual | Entender cada alerta | Contribución de variables por alumno (por ejemplo, valores SHAP) en lenguaje claro |
+| 6. Evaluación de impacto | Medir si las alertas mejoran la regularidad | Registro de intervenciones y comparación antes/después |
+| 7. Gobernanza de modelos | Uso responsable | Revisión de sesgos por carrera y turno, documentación del modelo y monitoreo de deriva |
+
+## 11. Requisitos no funcionales relevantes para el dato
 
 | ID | Requisito |
 |---|---|
-| RF-01 | Sin registro público. El personal lo dan de alta Preceptoría (docentes), Rectoría (Preceptoría y roles) o la Administración general, con DNI, nombre y apellido validados. |
-| RF-02 | Invitaciones de un solo uso por QR o enlace (vencen a las 72 horas) con clave temporal; al entrar, el cambio de contraseña es obligatorio. En la base se guarda solo el hash del token. |
-| RF-03 | Los estudiantes crean su acceso desde el QR de una clase o de una materia (si la función está habilitada) o Preceptoría los vincula. |
-| RF-04 | Inicio de sesión con DNI o correo; bloqueo de 15 minutos tras 5 intentos fallidos. |
-| RF-05 | La sesión sobrevive a recargar la página (cookie con token aleatorio; en la base solo su hash). Expira tras 30 minutos sin actividad y a las 12 horas como máximo. |
-| RF-06 | Multi-institución: una cuenta por persona (DNI) con roles por institución; acceso por enlace `?i=identificador`; cambio de perfil sin volver a ingresar. |
-| RF-07 | Marca blanca: nombre, logo y colores por institución, configurados por la Administración general. |
-| RF-08 | Validaciones: nombre y apellido obligatorios, solo letras, con mayúsculas correctas y partículas respetadas; DNI de 8 o 9 números (sin puntos ni espacios); correo con formato válido si se completa; contraseña de al menos 8 caracteres con letras y números. No se pide teléfono. |
-| RF-09 | Institución de demostración aparte (`?i=demo`) con datos de prueba, que se recrea sola y no toca datos reales (se desactiva con `SIA_DEMO = "0"`). |
+| RNF-01 | Esquema verificado y migrado de forma idempotente en cada ejecución (versión 8) |
+| RNF-02 | Interfaz 100 % en español, responsiva y en modo claro y oscuro |
+| RNF-03 | Exportaciones con columnas y valores en español, listas para análisis externo |
+| RNF-04 | Persistencia durable antes de operar con datos reales (volumen + copias o PostgreSQL) |
+| RNF-05 | Pruebas automáticas de los flujos que generan datos (`pytest` 40/40 y AppTest) |
 
-### 5.2 Carreras y materias
-
-| ID | Requisito |
-|---|---|
-| RF-10 | Carreras por institución; dentro de cada carrera, Rectoría da de alta y edita sus materias y designa a Preceptoría de la carrera. |
-| RF-11 | Materias con nombre, curso, comisión, turno, días, horario (cada 10 minutos), carrera, umbrales de regularidad y promoción, descripción y programa PDF (máx. 8 MB, verificado). |
-| RF-12 | Código de inscripción `SIA-XXXXXX` y QR firmado, regenerables. |
-| RF-13 | Resultado final de cada alumno (aprobado, reprobado, abandono), que alimenta el modelo de IA; baja de alumnos y archivo de materias. |
-| RF-14 | Condición por materia: Promociona, Regular o Libre según los umbrales; Rectoría define los valores por defecto y la tolerancia de llegada tarde. |
-
-### 5.3 Asistencia
-
-| ID | Requisito |
-|---|---|
-| RF-20 | Abrir la clase del día (tema opcional); una clase por materia y por fecha. |
-| RF-21 | QR dinámico firmado con `SIA_SECRET` y PIN de 6 dígitos que cambian juntos cada 10 segundos; se aceptan las 2 ventanas anteriores (unos 30 segundos de validez). Debajo del QR, una cuenta regresiva 10…1 sincronizada con el cambio, sin parpadeo. |
-| RF-22 | Con la app publicada, el QR es un enlace: la cámara del celular abre la app y, tras ingresar, el presente se registra sin volver a escanear (hasta 10 minutos). |
-| RF-23 | El docente escanea la credencial firmada del alumno con la cámara o la ingresa a mano (DNI o contenido, también con lector USB). |
-| RF-24 | Un alumno tiene como máximo un registro por clase; las lecturas repetidas informan «ya tenía presente». |
-| RF-25 | Llegada tarde automática después del inicio más la tolerancia; si la clase se reabre, los presentes posteriores cuentan como tarde. |
-| RF-26 | Al cerrar la clase no se genera el PDF; el reporte se genera a pedido y se puede descargar desde el historial de clases o desde Preceptoría. |
-| RF-27 | Preceptoría registra la asistencia de los docentes (general o por materia). No corrige la asistencia de los alumnos: solo cambia por justificativos aprobados. |
-| RF-28 | Justificativos de alumnos y docentes: período con «Desde» anterior o igual a «Hasta», motivo obligatorio, comprobante opcional (PDF o imagen, máx. 10 MB) y sin dos envíos el mismo día. Preceptoría o el docente los aprueban o rechazan en lote; Preceptoría también los consulta y justifica manualmente. Aprobar marca como «justificado» las ausencias del período sin pisar presentes. |
-
-### 5.4 Historial, alertas, gráficos y reportes
-
-| ID | Requisito |
-|---|---|
-| RF-30 | «Mi historial» del estudiante: porcentaje y condición por materia, íconos por clase, evolución acumulada, estados semana a semana y detalle exportable con la forma de registro en español. |
-| RF-31 | Historial del docente por materia elegida o de todas sus materias, con IA o reglas de riesgo y estadísticas. |
-| RF-32 | Variedad de gráficos según el dato: dona para proporciones, líneas para evolución, curva clase a clase, recorrido acumulado coloreado por estado, áreas apiladas por estado, histograma por franjas de asistencia, dispersión con línea de tendencia y comparativa entre períodos, además de barras y mapa de calor. Paleta institucional, etiquetas en español y buen contraste en claro y oscuro. |
-| RF-33 | Alerta de riesgo: banner al estudiante y aviso rojo en el panel docente cuando un alumno queda bajo el umbral, acumula 3 o más faltas consecutivas o el modelo estima 60 % o más de riesgo. |
-| RF-34 | Planilla de asistencia del docente por día, por mes o del ciclo lectivo; historiales y reportes en Excel (y CSV donde corresponde) y envío a Google Drive. Si Drive no está activado, se explica por qué y qué hace falta. |
-
-### 5.5 Rectoría / Dirección
-
-| ID | Requisito |
-|---|---|
-| RF-40 | Resumen por período Diario, Semanal, Mensual o Anual con fecha de referencia y filtros por carrera y docente, enfocado en Carreras y Docencia. |
-| RF-41 | Gráficos de condición de las cursadas, comparación de cada carrera con el período anterior, reparto de la asistencia, condición por carrera, relación entre la asistencia de los alumnos de cada docente y la del docente, y evolución. |
-| RF-42 | Reporte institucional en Excel o Google Drive. |
-| RF-43 | Gestión de carreras y materias, Preceptoría por carrera, personal y políticas académicas (regularidad, promoción y tardanza). |
-
-## 6. Inteligencia artificial
-
-- **Modelo:** Random Forest (scikit-learn, 300 árboles, profundidad máxima 6, clases balanceadas).
-- **Variables:** porcentaje de asistencia, máximo de faltas consecutivas, faltas en las últimas 4 clases, tendencia, racha actual de faltas y cantidad de clases.
-- **Entrenamiento:** instantáneas parciales del historial de cada alumno, etiquetadas con el resultado final cargado por el docente o, si no existe, con el desenlace de la asistencia. Validación cruzada agrupada por alumno (AUC).
-- **Análisis por reglas de asistencia:** con poco historial (o si la Administración desactiva la IA) el riesgo se calcula con reglas transparentes y la interfaz lo informa.
-- **Niveles:** ALTO, MEDIO y BAJO, con los motivos en lenguaje claro.
-
-## 7. Requisitos no funcionales
-
-| ID | Requisito |
-|---|---|
-| RNF-01 | Diseño responsivo sin scroll horizontal (verificado en 375 px y en escritorio). La pantalla de acceso entra completa sin scroll en escritorio desde 650 px de alto y queda centrada. |
-| RNF-02 | Claro por defecto y modo oscuro coherente en paneles, controles y gráficos; contraste mínimo 4,5:1 en texto. |
-| RNF-03 | Interfaz 100 % en español, incluidos los textos propios de Streamlit y del navegador. |
-| RNF-04 | Contraseñas con PBKDF2-HMAC-SHA256, 200 000 iteraciones y sal por usuario. |
-| RNF-05 | QR, credenciales e invitaciones firmados o con hash (HMAC-SHA256 con `SIA_SECRET`). |
-| RNF-06 | Arranque seguro: el esquema se verifica y migra de forma idempotente en cada ejecución (versión actual: 8). |
-| RNF-07 | Instalable como PWA; funciona en Streamlit Community Cloud sin servidores adicionales. |
-| RNF-08 | Google Drive con permiso mínimo `drive.file`. |
-
-## 8. Pila tecnológica
+## 12. Pila tecnológica
 
 | Capa | Tecnología |
 |---|---|
-| Interfaz | Streamlit (componentes v2 para el escáner), CSS propio, Plotly |
-| Lógica | Python 3.11, programación orientada a objetos |
-| Datos | SQLite (`sqlite3`), pandas |
-| IA | scikit-learn |
-| QR | qrcode, OpenCV, pyzbar (servidor); BarcodeDetector o jsQR (navegador) |
-| Reportes | fpdf2 (PDF), openpyxl (Excel), Pillow (credencial) |
-| Integraciones | Google Drive API v3 con google-auth |
+| Captura e interfaz | Streamlit, componentes v2 (escáner), qrcode, OpenCV, pyzbar, BarcodeDetector/jsQR |
+| Almacenamiento | SQLite (`sqlite3`) |
+| Transformación | pandas, NumPy |
+| Modelado | scikit-learn |
+| Visualización | Plotly |
+| Reportes e integración | fpdf2, openpyxl, Google Drive API v3 |
 
-## 9. Limitaciones conocidas y riesgos
+## 13. Fuera de alcance (por ahora)
 
-| Tema | Detalle y mitigación |
-|---|---|
-| Persistencia en Streamlit Cloud | El disco del contenedor es efímero: la base se pierde en reinicios o redespliegues. Sirve para pilotos; para el servicio comercial se requiere un volumen durable o una base externa (ver Arquitectura, sección 5). |
-| Una sola base SQLite | Funciona con una instancia de la app; para varias en paralelo hace falta PostgreSQL. |
-| Google Drive | Hasta que la institución no vincule una cuenta de Google y una carpeta compartida, el envío queda deshabilitado (se explica en pantalla) y se usa la descarga del Excel. |
-| Elementos de Streamlit | El ocultamiento de elementos de Cloud y la traducción de sus textos dependen de su estructura actual; si Streamlit la cambia, hay que actualizar los selectores y las frases traducidas. |
-| Escáner | Requiere https y permiso de cámara; si el navegador lo bloquea, quedan la foto, el PIN y el ingreso manual. |
-| Precisión de la IA | Sin resultados finales cargados, las etiquetas se derivan de la propia asistencia y la precisión informada es optimista. |
-
-## 10. Fuera de alcance (por ahora)
-
-- Integración con el sistema de gestión académica del Ministerio.
-- Notificaciones por correo o WhatsApp.
-- Base de datos PostgreSQL gestionada y escalado horizontal.
+- Integración con el sistema de gestión académica ministerial.
+- Notificaciones por correo o mensajería.
+- PostgreSQL gestionado y escalado horizontal (planificado).

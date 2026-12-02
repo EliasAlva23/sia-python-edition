@@ -53,7 +53,7 @@ Todos usan Plotly con la tipografía de la app, la paleta institucional, etiquet
 
 | Elemento | Detalle |
 |---|---|
-| Tarjeta dividida | Izquierda: panel con el color de la institución, logo, «Tu asistencia, al día» y tres beneficios. Derecha: el formulario. En celulares el panel queda arriba y se resume. |
+| Tarjeta dividida | Izquierda: panel con el color de la institución, logo, «Tu asistencia, al día» y tres beneficios; ocupa siempre todo el alto de la tarjeta, también con el aviso de cierre de sesión. Derecha: el formulario. En celulares el panel queda arriba y se resume. |
 | Proporción y centrado | En escritorio la pantalla entra completa sin scroll desde 650 px de alto; la tarjeta queda centrada en la ventana y crece con ella hasta 700 px, con el formulario centrado adentro. Si el contenido es más alto que la pantalla no se recorta: se desplaza. En celular arranca arriba. |
 | Institución | Si se entró por `?i=identificador` o el navegador la recuerda, ya viene elegida; si hay varias, aparece un selector. Toda la pantalla se recolorea con su identidad. |
 | Iniciar sesión | Usuario (DNI o correo) y contraseña, «Recordarme en este dispositivo» y bloqueo temporal tras 5 intentos fallidos. Si la persona tiene varios perfiles, elige con cuál entrar. |
@@ -69,7 +69,7 @@ Arriba de las pestañas: alerta de riesgo (banner rojo bajo el umbral, ámbar co
 |---|---|
 | Dar presente | Materias con clase en curso, escáner en vivo del QR proyectado, alternativa con foto y PIN de 6 dígitos. |
 | Unirme a una materia | Código `SIA-XXXXXX` o escáner del QR de inscripción; lista de mis materias con horario y descarga del programa en PDF. |
-| Mi historial | Tarjetas por materia (porcentaje, condición y clases), avisos, historial con un ícono por clase, **evolución de la asistencia acumulada** (línea) y **mis clases semana a semana** (áreas apiladas por estado). El detalle clase por clase muestra fecha, materia, estado, **cómo se registró** («QR de clase», «QR credencial», «PIN», «Manual», «Preceptoría», «Justificativo») y hora; se descarga en CSV o Excel con esos mismos nombres. |
+| Mi historial | Tarjetas por materia sin anillos: condición con su color, porcentaje, clases asistidas y una barra con las marcas de regularidad (continua) y promoción (punteada), más cuánto falta para el siguiente umbral; avisos, historial con un ícono por clase, **evolución de la asistencia acumulada** (línea) y **mis clases semana a semana** (áreas apiladas por estado). El detalle clase por clase muestra fecha, materia, estado, **cómo se registró** («QR de clase», «QR credencial», «PIN», «Manual», «Preceptoría», «Justificativo») y hora; se descarga en CSV o Excel con esos mismos nombres. |
 | Justificativos | Formulario con período (Desde ≤ Hasta), motivo obligatorio y comprobante opcional (PDF o imagen, máx. 10 MB). No permite enviar dos justificativos el mismo día. Lista de los presentados y su estado. |
 | Mi credencial | Tarjeta con QR firmado que el docente escanea para dar el presente; descarga en PNG. Abierto con la cámara del celular, el QR lleva a la app y valida la credencial. |
 
@@ -117,5 +117,5 @@ Barra lateral: «Trabajando en» con la **carrera** y la **materia activa**. Arr
 
 - Las columnas se apilan, los indicadores pasan a dos por fila y las tablas se muestran como tarjetas (la fila de títulos de los justificativos se oculta).
 - Los gráficos ocupan todo el ancho, con títulos cortos y leyenda debajo.
-- La barra lateral se abre con el botón «>>».
+- La barra lateral se abre con el botón «>>». Con la barra oculta, el botón tiene su lugar reservado (al costado en escritorio, en una franja superior semitransparente en celular), así no tapa títulos ni controles.
 - La app se puede instalar en la pantalla de inicio (Android: «Instalar app»; iPhone: Safari, Compartir, «Agregar a inicio»).

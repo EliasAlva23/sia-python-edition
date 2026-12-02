@@ -1,11 +1,12 @@
-"""Genera los PDF de docs/ a partir de los Markdown (Informe de Interfaces, PRD y Arquitectura).
+"""Genera los PDF de docs/ a partir de todos sus Markdown (también los de docs/paneles/).
 
 Uso (desde la raíz del repositorio):
     pip install markdown fpdf2
     python docs/generar_pdfs.py
 
-Usa una fuente TrueType del sistema si la encuentra (Arial en Windows, DejaVu en Linux) para mostrar tildes
-y los caracteres del árbol de carpetas; si no, cae a las fuentes base de PDF.
+Tipografía: DejaVu Sans (paquete `fonts-dejavu-core` en Linux / Streamlit Cloud, o instalada en Windows) y, si no
+está, Arial. Antes de escribir cada PDF se verifica que la fuente tenga todos los caracteres del documento (tildes,
+eñes, símbolos y el árbol de carpetas); si falta alguno, el script se detiene e indica cuál.
 """
 from __future__ import annotations
 
@@ -20,22 +21,24 @@ from fpdf.fonts import FontFace, TextStyle
 
 DOCS = Path(__file__).resolve().parent
 RAIZ = DOCS.parent
-DOCUMENTOS = [
-    ("INFORME_INTERFACES.md", "Informe de Interfaces"),
-    ("PRD.md", "PRD - Documento de Requisitos del Producto"),
-    ("ARQUITECTURA.md", "Arquitectura del Sistema"),
-]
 LOGO = RAIZ / "static" / "icon-192.png"
 # Paleta base de SIA: marino #142033, acero #2E5772, verde azulado #3F7C70
 AZUL_NOCHE, AZUL, LILA = (20, 32, 51), (46, 87, 114), (63, 124, 112)
+_LOCAL = Path.home() / "AppData/Local/Microsoft/Windows/Fonts"
+
+
+def _dejavu(carpeta: str | Path) -> dict[str, str]:
+    c = Path(carpeta)
+    return {"regular": str(c / "DejaVuSans.ttf"), "B": str(c / "DejaVuSans-Bold.ttf"),
+            "I": str(c / "DejaVuSans-Oblique.ttf"), "BI": str(c / "DejaVuSans-BoldOblique.ttf"),
+            "mono": str(c / "DejaVuSansMono.ttf")}
+
+
+# Orden de preferencia: DejaVu (Linux / Streamlit Cloud, Windows del sistema o del usuario) y luego Arial.
 FUENTES = [
+    _dejavu("/usr/share/fonts/truetype/dejavu"), _dejavu("C:/Windows/Fonts"), _dejavu(_LOCAL),
     {"regular": "C:/Windows/Fonts/arial.ttf", "B": "C:/Windows/Fonts/arialbd.ttf", "I": "C:/Windows/Fonts/ariali.ttf",
      "BI": "C:/Windows/Fonts/arialbi.ttf", "mono": "C:/Windows/Fonts/cour.ttf"},
-    {"regular": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-     "B": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-     "I": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
-     "BI": "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
-     "mono": "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"},
 ]
 _EMOJIS = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
 
@@ -45,6 +48,7 @@ class Documento(FPDF):
         super().__init__(format="A4")
         self.titulo = titulo
         self.fuente, self.mono, self.unicode = "Helvetica", "Courier", False
+        self.juego: dict[str, str] | None = None
         for juego in FUENTES:
             if all(Path(p).exists() for p in juego.values()):
                 self.add_font("SIA", "", juego["regular"])
@@ -53,6 +57,7 @@ class Documento(FPDF):
                 for estilo in ("", "B", "I", "BI"):
                     self.add_font("SIAMono", estilo, juego["mono"])
                 self.fuente, self.mono, self.unicode = "SIA", "SIAMono", True
+                self.juego = juego
                 break
         self.set_auto_page_break(auto=True, margin=18)
         self.set_margins(16, 16, 16)
@@ -97,6 +102,25 @@ def _preparar_html(texto: str, unicode_ok: bool) -> str:
     return html
 
 
+def _faltantes(texto: str, ruta_fuente: str) -> set[str]:
+    """Caracteres del texto que la fuente no puede dibujar (saltos de línea y espacios aparte)."""
+    from fontTools.ttLib import TTFont
+
+    cmap = TTFont(ruta_fuente, lazy=True).getBestCmap()
+    return {c for c in set(texto) if not c.isspace() and ord(c) not in cmap}
+
+
+def _verificar_glifos(pdf: Documento, html: str, nombre: str) -> None:
+    if not pdf.juego:
+        return
+    bloques = re.findall(r"<pre>(.*?)</pre>", html, flags=re.S)
+    resto = unescape(re.sub(r"<[^>]+>", "", re.sub(r"<pre>.*?</pre>", "", html, flags=re.S)))
+    faltan = _faltantes(resto, pdf.juego["regular"]) | _faltantes(unescape("".join(bloques)), pdf.juego["mono"])
+    if faltan:
+        sys.exit(f"{nombre}: la fuente {Path(pdf.juego['regular']).name} no tiene estos caracteres: "
+                 + " ".join(f"{c!r} (U+{ord(c):04X})" for c in sorted(faltan)))
+
+
 def _texto_celda(html: str) -> str:
     """Texto plano de una celda (sin etiquetas, con entidades HTML resueltas)."""
     return unescape(re.sub(r"<[^>]+>", "", html)).strip()
@@ -128,6 +152,7 @@ def generar(md: Path, titulo: str) -> Path:
     pdf.alias_nb_pages()
     pdf.add_page()
     html = _preparar_html(md.read_text(encoding="utf-8"), pdf.unicode)
+    _verificar_glifos(pdf, html, md.name)
     estilos = {
         "h1": TextStyle(font_family=pdf.fuente, font_style="B", font_size_pt=18, color=AZUL_NOCHE, t_margin=2, b_margin=4),
         "h2": TextStyle(font_family=pdf.fuente, font_style="B", font_size_pt=14, color=AZUL, t_margin=6, b_margin=2),
@@ -146,13 +171,21 @@ def generar(md: Path, titulo: str) -> Path:
     return destino
 
 
+def _titulo(md: Path) -> str:
+    """Título del encabezado de página: el primer «# …» del documento, sin el sufijo « — SIA»."""
+    for linea in md.read_text(encoding="utf-8").splitlines():
+        if linea.startswith("# "):
+            return re.sub(r"\s+[—-]\s+SIA$", "", linea[2:].strip())
+    return md.stem.replace("_", " ").title()
+
+
 def main() -> None:
-    for archivo, titulo in DOCUMENTOS:
-        ruta = DOCS / archivo
-        if not ruta.exists():
-            sys.exit(f"Falta {ruta}")
-        destino = generar(ruta, titulo)
-        print(f"OK  {destino.relative_to(RAIZ)}  ({destino.stat().st_size // 1024} KB)")
+    documentos = sorted(p for p in DOCS.rglob("*.md") if p.name.upper() != "README.MD")
+    if not documentos:
+        sys.exit(f"No hay documentos Markdown en {DOCS}")
+    for ruta in documentos:
+        destino = generar(ruta, _titulo(ruta))
+        print(f"OK  {destino.relative_to(RAIZ).as_posix()}  ({destino.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":

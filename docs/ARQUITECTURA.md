@@ -146,7 +146,7 @@ Componente `st.components.v2`: `getUserMedia` abre la cámara (la elegida, la re
 - **Tokens de diseño** (`views/styles.py`): se generan en cada ejecución a partir de la institución activa, en claro y oscuro, con contraste automático del acento.
 - **Pantalla de acceso:** la página de acceso usa un contenedor flexible de alto completo y centra el contenido con márgenes automáticos (nunca recorta si el contenido es más alto que la ventana). En escritorio la tarjeta crece con la ventana hasta 700 px y centra el formulario; en celular el contenido arranca arriba.
 - **Traducción** (`views/idioma.py`): script que corre en el documento de la app (en Streamlit Cloud la app está en un iframe de otro origen, así que no se accede a la página contenedora). Marca `lang="es"` y reemplaza textos, `placeholder`, `aria-label` y `title` conocidos con un diccionario y patrones («Limit 10MB per file» → «Máx. 10 MB por archivo», «Help for X» → «Ayuda sobre X», fechas), también en lo que aparece después.
-- **Componentes:** `kpi_grid` (indicadores con anillo), `tabla_html` (tarjetas en pantallas angostas), `grilla_historial`, `banner_riesgo`, `panel_login`.
+- **Componentes:** `kpi_grid` (indicadores con anillo), `tarjeta_materia` (situación por materia con barra y marcas de regularidad y promoción), `tabla_html` (tarjetas en pantallas angostas), `grilla_historial`, `banner_riesgo`, `panel_login`.
 
 ### 3.7 Gráficos (`views/graficos.py`)
 
@@ -221,7 +221,7 @@ Recomendación: pasar a **A + B** antes de incorporar instituciones con datos re
 
 ## 7. Generación de estos documentos
 
-Los PDF de `docs/` se generan a partir de los `.md`:
+Los PDF de `docs/` (incluidas las guías por panel de `docs/paneles/`) se generan a partir de los `.md`, con DejaVu Sans si está instalada (`fonts-dejavu-core`) o Arial como alternativa; el generador verifica que la fuente tenga todos los caracteres de cada documento:
 
 ```
 pip install markdown fpdf2
