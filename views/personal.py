@@ -62,7 +62,8 @@ def tarjeta_credencial(clave: str) -> None:
             if enlace:
                 st.caption(f"QR de invitación: un solo uso, vence en {cuentas.HORAS_INVITACION} horas. "
                            "Al escanearlo con el celular entra directo a crear su contraseña.")
-                st.code(enlace, language=None)
+                st.caption("Enlace de invitación (tocá el ícono de copiar para mandarlo por WhatsApp o email):")
+                st.code(enlace, language=None, wrap_lines=True)
         if enlace:
             with qr:
                 png = generar_qr_png(enlace, box_size=9, color="#142033")
@@ -85,14 +86,15 @@ def form_alta(institucion: Institucion, roles: tuple[str, ...], clave: str, crea
         f1 = st.columns(2)
         dni = f1[0].text_input("DNI *", max_chars=10, help="Solo números, sin puntos.")
         if len(roles) > 1:
-            rol = f1[1].selectbox("Rol *", roles, format_func=NOMBRES_ROL.get)
+            rol = f1[1].selectbox("Rol que va a cumplir *", roles, format_func=NOMBRES_ROL.get)
         else:
             rol = roles[0]
-            f1[1].text_input("Rol", value=NOMBRES_ROL[rol], disabled=True)
+            f1[1].text_input("Rol (fijo)", value=NOMBRES_ROL[rol], disabled=True,
+                             help="Desde acá solo se dan de alta personas con este rol.")
         f2 = st.columns(2)
         nombre = f2[0].text_input("Nombre")
         apellido = f2[1].text_input("Apellido")
-        email = st.text_input("Email", placeholder="nombre@correo.com")
+        email = st.text_input("Correo electrónico", placeholder="nombre@correo.com")
         enviar = st.form_submit_button(boton, type="primary", width="stretch")
     if not enviar:
         return
@@ -103,7 +105,7 @@ def form_alta(institucion: Institucion, roles: tuple[str, ...], clave: str, crea
         mostrar_errores(errores)
         return
     if RepositorioPersonas.por_dni(dni) is None:
-        errores = val.requeridos({"Nombre": nombre, "Apellido": apellido, "Email": email})
+        errores = val.requeridos({"Nombre": nombre, "Apellido": apellido, "Correo electrónico": email})
         errores += [e for e in (val.error_nombre(nombre, "Nombre"), val.error_nombre(apellido, "Apellido"),
                                 val.error_email(email)) if e]
         if errores:

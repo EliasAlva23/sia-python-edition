@@ -67,3 +67,14 @@ def plantel_historico(institucion_id: int) -> pd.DataFrame:
             (institucion_id,) * 4,
         ).fetchall()
     return pd.DataFrame([dict(f) for f in filas], columns=["id", "dni", "apellido", "nombre"])
+
+
+def registros_periodo(institucion_id: int, desde: date, hasta: date) -> pd.DataFrame:
+    """Registros de asistencia docente de la institución en un período (resumen de Rectoría)."""
+    with get_connection() as conn:
+        filas = conn.execute(
+            """SELECT docente_id, fecha, materia_id, estado FROM asistencia_docente
+               WHERE institucion_id = ? AND fecha BETWEEN ? AND ?""",
+            (institucion_id, desde.isoformat(), hasta.isoformat()),
+        ).fetchall()
+    return pd.DataFrame([dict(f) for f in filas], columns=["docente_id", "fecha", "materia_id", "estado"])

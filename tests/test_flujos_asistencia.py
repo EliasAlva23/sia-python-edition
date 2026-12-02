@@ -140,3 +140,71 @@ def test_alumno_demo_ve_asistencia_de_clases_historicas(db, monkeypatch):
     assert not df.empty
     assert df["fecha"].max() < hoy().isoformat()
     assert 0 < df["presente"].mean() < 1
+
+
+def test_clase_reabierta_registra_tardanza_y_qr_rota_cada_10_segundos(institucion, monkeypatch):
+    from models import asistencia
+
+    docente = _crear_persona(institucion, "docente", "31001001")
+    alumnos = [_crear_persona(institucion, "estudiante", dni) for dni in ("41001001", "41001002")]
+    materia = crear_materia(docente.id, institucion.id)
+    for alumno in alumnos:
+        materia.inscribir(alumno.id, "Vinculado por Preceptoría")
+    assert materia.alumnos()["observacion"].tolist() == ["Vinculado por Preceptoría"] * 2
+    monkeypatch.setattr(RegistroAsistencia, "_estado_por_horario", staticmethod(lambda clase: "presente"))
+    clase_id = materia.abrir_clase("Unidad 1")
+    registro = RegistroAsistencia(clase_id)
+    assert registro.marcar(alumnos[0].id, "manual", docente.id).ok
+    materia.cerrar_clase(clase_id)
+    assert materia.abrir_clase() == clase_id and materia.clase_de_hoy()["reabierta"] == 1
+    resultado = registro.marcar(alumnos[1].id, "qr_clase", alumnos[1].id)
+    assert "tarde" in resultado.mensaje
+    estados = dict(zip(registro.presentes()["id"], registro.presentes()["estado"], strict=True))
+    assert estados == {alumnos[0].id: "presente", alumnos[1].id: "tarde"}
+    assert asistencia.VENTANA_SEGUNDOS == 10
+    token = registro.generar_token(asistencia.time.time() - 2 * asistencia.VENTANA_SEGUNDOS)
+    assert RegistroAsistencia.validar_token_clase(token) == (clase_id, None)
+    viejo = registro.generar_token(asistencia.time.time() - 4 * asistencia.VENTANA_SEGUNDOS)
+    assert RegistroAsistencia.validar_token_clase(viejo)[0] is None
+
+
+def test_justificativo_no_se_reenvia_el_mismo_dia_y_manual_con_adjunto(institucion):
+    docente = _crear_persona(institucion, "docente", "31001001")
+    preceptor = _crear_persona(institucion, "preceptor", "31001002")
+    alumno = _crear_persona(institucion, "estudiante", "41001001")
+    materia = crear_materia(docente.id, institucion.id)
+    materia.inscribir(alumno.id)
+    primero = justificativo.crear(alumno.id, institucion.id, materia.id, hoy(), hoy(), "Turno médico", alumno.id)
+    justificativo.resolver(primero, False, preceptor.id, "Falta el certificado")
+    with pytest.raises(ValueError, match="Hoy ya enviaste"):
+        justificativo.crear(alumno.id, institucion.id, materia.id, hoy(), hoy(), "Turno médico", alumno.id)
+    adjunto = ("certificado.pdf", b"%PDF-prueba", "application/pdf")
+    assert justificativo.justificar_masivo(institucion.id, [alumno.id], materia.id, hoy(), hoy(),
+                                           "Certificado en ventanilla", preceptor.id, archivo=adjunto,
+                                           observacion="Justificación manual de Preceptoría")[0] == 1
+    aprobado = justificativo.listar(institucion.id, "aprobado").iloc[0]
+    assert aprobado["tiene_archivo"] and aprobado["observacion"] == "Justificación manual de Preceptoría"
+
+
+def test_rectoria_designa_preceptoria_y_reasigna_materias(institucion):
+    from views.directivo import rango_periodo
+
+    preceptor = _crear_persona(institucion, "preceptor", "31001002")
+    docente, otro = (_crear_persona(institucion, "docente", dni) for dni in ("31001001", "31001003"))
+    institucion.crear_carrera("Matemática")
+    carrera = int(institucion.carreras().iloc[0]["id"])
+    institucion.designar_preceptores_carrera(carrera, [preceptor.id])
+    assert institucion.preceptores_de_carrera(carrera) == [preceptor.id]
+    with pytest.raises(ValueError, match="Preceptoría"):
+        institucion.designar_preceptores_carrera(carrera, [docente.id])
+    materia = crear_materia(docente.id, institucion.id)
+    materia.asignar_docente(otro.id)
+    assert Materia.obtener(materia.id).docente_id == otro.id
+    with pytest.raises(ValueError, match="docente de la institución"):
+        materia.asignar_docente(preceptor.id)
+    from datetime import date
+    referencia = date(2026, 12, 2)
+    assert rango_periodo("Diario", referencia) == (referencia, referencia)
+    assert rango_periodo("Semanal", referencia) == (date(2026, 11, 30), date(2026, 12, 6))
+    assert rango_periodo("Mensual", referencia) == (date(2026, 12, 1), date(2026, 12, 31))
+    assert rango_periodo("Anual", referencia) == (date(2026, 1, 1), date(2026, 12, 31))

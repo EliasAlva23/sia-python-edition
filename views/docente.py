@@ -1,54 +1,29 @@
 """Panel del Docente: materias, clase en vivo, lector QR, historial y estadísticas, justificativos."""
 from __future__ import annotations
 
-import hashlib
 from datetime import date, timedelta
 from html import escape
 
 import pandas as pd
 import streamlit as st
 
-from core.reportes import (
-    clave_alfabetica,
-    guardar_reporte_clase,
-    nombre_reporte_clase,
-    reporte_clase,
-)
-from core.validaciones import (
-    COMISIONES,
-    CURSOS,
-    DIAS_SEMANA,
-    HORAS,
-    MAX_PDF_BYTES,
-    TURNOS,
-    error_pdf,
-)
-from models.asistencia import (
-    VENTANA_SEGUNDOS,
-    RegistroAsistencia,
-    ResultadoMarcado,
-)
+from core.reportes import clave_alfabetica, nombre_reporte_clase, pdf_reporte_clase
+from models.asistencia import VENTANA_SEGUNDOS, RegistroAsistencia, ResultadoMarcado
 from models.institucion import Institucion, opcion
 from models.materia import RESULTADOS, Materia
 from models.persona import Docente
 from models.predictor_ia import ETIQUETAS_FEATURES, PredictorRiesgoIA
-from utils.qr import (
-    contenido_asistencia,
-    contenido_inscripcion,
-    decodificar_qr,
-    generar_qr_png,
-    url_publica,
-)
+from utils.qr import contenido_asistencia, contenido_inscripcion, generar_qr_png, interpretar_codigo, url_publica
 from views import auth, graficos
 from views.escaner import escaner_qr
-from views.exportar import boton_drive, exportaciones, planilla_asistencia
+from views.exportar import exportaciones, planilla_asistencia
+from views.formulario_materia import campos_materia, validar_programa
 from views.justificativos import bandeja, formulario_personal
 from views.styles import (
     COLORES_CONDICION,
     COLORES_NIVEL,
     alerta,
     aviso_camara,
-    banner_riesgo,
     chips,
     codigo,
     encabezado,
@@ -70,7 +45,7 @@ ESTADOS = {"presente": "Presente", "tarde": "Tarde", "justificado": "Justificado
 METODOS = {"qr_credencial": "QR credencial", "qr_clase": "QR de clase", "pin": "PIN", "manual": "Manual",
            "preceptoria": "Preceptoría", "justificativo": "Justificativo"}
 AVISO_CAMARA = ("Si el navegador pide permiso, elegí «Permitir». Con varias cámaras, elegí la correcta en la lista. "
-                "Si no funciona, usá «Manual / lector USB» e ingresá el DNI.")
+                "Si no funciona, pasá a «Manual» e ingresá el DNI del alumno.")
 
 
 def _institucion() -> Institucion:
@@ -80,11 +55,15 @@ def _institucion() -> Institucion:
 def render(docente: Docente) -> None:
     institucion = _institucion()
     carreras = institucion.carreras_de_docente(docente.id)
-    encabezado("Panel docente", " · ".join(n for _, n in carreras) or "Tus materias, tus clases y la asistencia")
     materias_activas = Materia.de_docente(docente.id, institucion.id)
-    materias = _filtrar_por_carrera(materias_activas, carreras)
-    _banner_riesgo(materias)
-    materia = _selector_materia(materias)
+    titulo, aviso = st.columns([10, 1.3], vertical_alignment="center")
+    with titulo:
+        encabezado("Panel docente", " · ".join(n for _, n in carreras) or "Tus materias, tus clases y la asistencia")
+    f1, f2 = st.columns(2)
+    materias = _filtrar_por_carrera(materias_activas, carreras, f1)
+    materia = _selector_materia(materias, f2)
+    with aviso:
+        _alerta_riesgo(materias)
 
     tabs = st.tabs(["Materias", "Clase en vivo", "Lector QR", TAB_HISTORIAL, "Justificativos"],
                    key="doc_tabs", on_change="rerun")
@@ -96,6 +75,7 @@ def render(docente: Docente) -> None:
             formulario_personal(institucion.id, docente.id, materias_activas, "docente")
             st.divider()
             st.markdown("### Justificativos de mis alumnos")
+            st.caption("Los que presentaron tus alumnos para tus materias. Tocá el ojito para ver el comprobante.")
             bandeja(institucion, docente.id, docente_id=docente.id, clave="doc")
     if tabs[3].open:
         with tabs[3]:
@@ -111,28 +91,31 @@ def render(docente: Docente) -> None:
                     vista(docente, materia)
 
 
-def _filtrar_por_carrera(materias: list[Materia], carreras: list[tuple[int, str]]) -> list[Materia]:
-    if len(carreras) < 2:
-        return materias
+def _filtrar_por_carrera(materias: list[Materia], carreras: list[tuple[int, str]], columna) -> list[Materia]:
     opciones = [None] + [c for c, _ in carreras]
     nombres = dict(carreras)
-    with st.sidebar:
-        elegida = st.selectbox("Carrera", opciones, format_func=lambda c: "Todas mis carreras" if c is None else nombres[c],
-                               key="filtro_carrera")
+    elegida = columna.selectbox("Carrera", opciones, key="filtro_carrera", disabled=len(carreras) < 2,
+                                format_func=lambda c: "Todas mis carreras" if c is None else nombres[c],
+                                help="Filtra las materias de una sola carrera." if len(carreras) > 1 else
+                                     "Tenés una sola carrera asignada (o ninguna).")
     return materias if elegida is None else [m for m in materias if m.carrera_id == elegida]
 
 
-def _selector_materia(materias: list[Materia]) -> Materia | None:
+def _selector_materia(materias: list[Materia], columna) -> Materia | None:
     if not materias:
+        columna.selectbox("Materia activa", ["Todavía no tenés materias"], disabled=True, key="materia_activa_vacia")
         return None
     por_id = {m.id: m for m in materias}
+    nueva = st.session_state.pop("_materia_nueva", None)
+    if nueva in por_id:
+        st.session_state["materia_activa"] = nueva
     if st.session_state.get("materia_activa") not in por_id:
         st.session_state["materia_activa"] = materias[0].id
-    with st.sidebar:
-        seleccion = st.selectbox(
-            "Materia activa", list(por_id),
-            format_func=lambda i: f"{por_id[i].nombre} · {por_id[i].curso_comision}".rstrip(" ·"), key="materia_activa",
-        )
+    seleccion = columna.selectbox(
+        "Materia activa", list(por_id), key="materia_activa",
+        format_func=lambda i: f"{por_id[i].nombre} · {por_id[i].curso_comision}".rstrip(" ·"),
+        help="La materia con la que trabajás en «Clase en vivo», «Lector QR» e «Historial».",
+    )
     return por_id[seleccion]
 
 
@@ -153,71 +136,33 @@ def _riesgo_materia(materia: Materia) -> pd.DataFrame:
     return prediccion[prediccion["nivel"] == "ALTO"]
 
 
-def _banner_riesgo(materias: list[Materia]) -> None:
-    items = [f"{f.alumno} · {m.nombre}: {f.motivos}" for m in materias for f in _riesgo_materia(m).itertuples()]
-    if items:
-        visibles = items[:3] + ([f"…y {len(items) - 3} más (ver «{TAB_HISTORIAL}»)."] if len(items) > 3 else [])
-        banner_riesgo(f"{len(items)} alumno(s) pueden perder la regularidad", visibles)
+def _alerta_riesgo(materias: list[Materia]) -> None:
+    """Ícono de alerta arriba a la derecha: al tocarlo muestra quiénes pueden perder la regularidad."""
+    items = [(f.alumno, m.nombre, f.motivos) for m in materias for f in _riesgo_materia(m).itertuples()]
+    etiqueta = str(len(items)) if items else ""
+    icono = ":material/warning:" if items else ":material/notifications:"
+    with st.popover(etiqueta, icon=icono, help="Riesgo de regularidad de tus alumnos", width="stretch",
+                    key="sia_alerta_riesgo"):
+        if not items:
+            st.markdown("**Riesgo de regularidad**")
+            st.caption("Por ahora ningún alumno está en riesgo de perder la regularidad.")
+            return
+        st.markdown(f"**{len(items)} alumno(s) pueden perder la regularidad**")
+        for alumno, materia, motivos in items[:10]:
+            st.markdown(f"- **{escape(alumno)}** · {escape(materia)}: {escape(motivos)}")
+        if len(items) > 10:
+            st.caption(f"…y {len(items) - 10} más. Mirá el detalle en «{TAB_HISTORIAL}».")
 
 
 # ---------------------------------------------------------------- Materias
-def _campos_materia(prefijo: str, institucion: Institucion, carreras: list[tuple[int, str]],
-                    materia: Materia | None = None) -> tuple[dict, object]:
-    def indice(opciones, valor):
-        return list(opciones).index(valor) if valor in opciones else None
-
-    todas = carreras or [(int(r.id), r.nombre) for r in institucion.carreras().itertuples()]
-    nombres_carrera = dict(todas)
-    c0, c1 = st.columns([2, 1])
-    nombre = c0.text_input("Nombre de la materia *", value=materia.nombre if materia else "",
-                           placeholder="Programación I", max_chars=120, key=f"{prefijo}_nombre")
-    carrera = c1.selectbox("Carrera", list(nombres_carrera), index=indice(list(nombres_carrera), materia.carrera_id if materia else None),
-                           format_func=nombres_carrera.get, placeholder="Sin carrera" if todas else "La dirección no cargó carreras",
-                           key=f"{prefijo}_carrera", disabled=not todas)
-    c2, c3, c4 = st.columns(3)
-    curso = c2.selectbox("Curso *", CURSOS, index=indice(CURSOS, materia.curso if materia else None),
-                         placeholder="Elegí el curso", key=f"{prefijo}_curso")
-    comision = c3.selectbox("Comisión *", COMISIONES, index=indice(COMISIONES, materia.comision if materia else None),
-                            placeholder="Elegí la comisión", key=f"{prefijo}_comision")
-    turno = c4.selectbox("Turno *", TURNOS, index=indice(TURNOS, materia.turno if materia else None),
-                         placeholder="Elegí el turno", key=f"{prefijo}_turno")
-    dias = st.multiselect("Días de cursada *", DIAS_SEMANA, default=materia.dias if materia else [],
-                          placeholder="Elegí uno o más días", key=f"{prefijo}_dias")
-    h1, h2 = st.columns(2)
-    hora_inicio = h1.selectbox("Desde *", HORAS, index=indice(HORAS, materia.hora_inicio if materia else None),
-                               placeholder="Hora de inicio", key=f"{prefijo}_inicio", help="Intervalos de 10 minutos.")
-    hora_fin = h2.selectbox("Hasta *", HORAS, index=indice(HORAS, materia.hora_fin if materia else None),
-                            placeholder="Hora de fin", key=f"{prefijo}_fin")
-    u1, u2 = st.columns(2)
-    umbral = u1.slider("Asistencia para regularizar (%)", 50, 100,
-                       int(materia.umbral if materia else institucion.umbral_regular), step=5, key=f"{prefijo}_umbral")
-    promocion = u2.slider("Asistencia para promocionar (%)", 50, 100,
-                          int(materia.umbral_promocion if materia else institucion.umbral_promocion), step=5,
-                          key=f"{prefijo}_promocion")
-    descripcion = st.text_area("Descripción (opcional)", value=materia.descripcion if materia else "",
-                               placeholder="Aula, modalidad, observaciones…", height=80, max_chars=500, key=f"{prefijo}_desc")
-    programa = st.file_uploader("Programa de la materia (PDF, opcional)", type=["pdf"], key=f"{prefijo}_pdf",
-                                help=f"Máximo {MAX_PDF_BYTES // (1024 * 1024)} MB.")
-    return dict(nombre=nombre, curso=curso, comision=comision, turno=turno, dias=dias, hora_inicio=hora_inicio,
-                hora_fin=hora_fin, umbral=umbral, umbral_promocion=promocion, descripcion=descripcion,
-                carrera_id=carrera), programa
-
-
-def _validar_programa(programa) -> tuple[bytes | None, str | None]:
-    if programa is None:
-        return None, None
-    contenido = programa.getvalue()
-    return contenido, error_pdf(programa.name, contenido)
-
-
 def _tab_materias(docente: Docente, institucion: Institucion, materias: list[Materia],
                   carreras: list[tuple[int, str]]) -> None:
     with st.expander("Nueva materia", expanded=not materias, icon=":material/add:"):
         with st.form("form_materia", clear_on_submit=False):
-            datos, programa = _campos_materia("nueva", institucion, carreras)
+            datos, programa = campos_materia("nueva", institucion, carreras)
             enviar = st.form_submit_button("Crear materia", type="primary")
         if enviar:
-            contenido, error = _validar_programa(programa)
+            contenido, error = validar_programa(programa)
             try:
                 if error:
                     raise ValueError(error)
@@ -229,7 +174,7 @@ def _tab_materias(docente: Docente, institucion: Institucion, materias: list[Mat
             else:
                 for clave in [k for k in st.session_state if str(k).startswith("nueva_")]:
                     del st.session_state[clave]
-                st.session_state["materia_activa"] = nueva.id
+                st.session_state["_materia_nueva"] = nueva.id
                 st.toast(f"Materia creada · código {nueva.codigo_clase}")
                 st.rerun()
 
@@ -284,7 +229,7 @@ def _tarjeta_materia(materia: Materia, institucion: Institucion, carreras: list[
 
 def _form_edicion(materia: Materia, institucion: Institucion, carreras: list[tuple[int, str]]) -> None:
     with st.form(f"edit_{materia.id}"):
-        datos, programa = _campos_materia(f"edit_{materia.id}", institucion, carreras, materia)
+        datos, programa = campos_materia(f"edit_{materia.id}", institucion, carreras, materia)
         quitar_programa = materia.tiene_programa() and st.checkbox("Quitar el programa PDF actual")
         archivar = st.checkbox("Archivar materia (deja de mostrarse)")
         enviar = st.form_submit_button("Guardar cambios", type="primary")
@@ -293,7 +238,7 @@ def _form_edicion(materia: Materia, institucion: Institucion, carreras: list[tup
     if archivar:
         materia.archivar()
         st.rerun()
-    contenido, error = _validar_programa(programa)
+    contenido, error = validar_programa(programa)
     try:
         if error:
             raise ValueError(error)
@@ -338,21 +283,19 @@ def _editor_alumnos(materia: Materia, alumnos: pd.DataFrame) -> None:
 # ---------------------------------------------------------------- Clase en vivo
 def _tab_clase(docente: Docente, materia: Materia) -> None:
     clase = materia.clase_de_hoy()
-    cerrada = st.session_state.get("clase_recien_cerrada")
-    if cerrada and cerrada.get("materia_id") == materia.id:
-        _panel_reporte(cerrada["clase_id"], recien_cerrada=True)
     if clase is None or not clase["abierta"]:
         st.markdown(f"#### {escape(materia.nombre)}")
         st.markdown(_chips_materia(materia), unsafe_allow_html=True)
         st.caption("Al iniciar la clase podés proyectar el QR y el PIN o abrir «Lector QR» para escanear credenciales.")
         if clase is not None:
-            st.info("La clase de hoy está **cerrada**. Podés reabrirla para seguir registrando asistencia.")
+            st.info("La clase de hoy está **cerrada**. Si la reabrís, quienes den el presente desde ese momento "
+                    "quedan registrados con **llegada tarde**.")
+            _boton_pdf(clase["id"], "Descargar PDF de la clase de hoy")
         with st.form(f"abrir_{materia.id}"):
             tema = st.text_input("Tema de la clase (opcional)", value=(clase or {}).get("tema", ""), max_chars=150)
             etiqueta = "Reabrir clase de hoy" if clase else "Iniciar clase de hoy"
             if st.form_submit_button(etiqueta, type="primary"):
                 materia.abrir_clase(" ".join(tema.split()))
-                st.session_state.pop("clase_recien_cerrada", None)
                 st.rerun()
         _historial_clases(materia)
         return
@@ -361,7 +304,9 @@ def _tab_clase(docente: Docente, materia: Materia) -> None:
     st.markdown(f"#### Clase en curso · {escape(materia.nombre)} · {pd.to_datetime(clase['fecha']):%d/%m/%Y}"
                 + (f" — {escape(clase['tema'])}" if clase["tema"] else ""))
     inst = _institucion()
-    if materia.hora_inicio:
+    if clase.get("reabierta"):
+        st.warning("Reabriste la clase: los presentes que se registren ahora quedan como **llegada tarde**.")
+    elif materia.hora_inicio:
         st.caption(f"Se registra «tarde» a partir de las {_hora_tarde(materia.hora_inicio, inst.tolerancia_tarde)} "
                    f"(inicio {materia.hora_inicio} + {inst.tolerancia_tarde} min de tolerancia).")
     if url_publica() is None:
@@ -375,11 +320,13 @@ def _tab_clase(docente: Docente, materia: Materia) -> None:
     st.divider()
     _marcado_manual(docente, materia, registro)
     st.divider()
-    if st.button("Cerrar clase y generar reporte PDF", type="primary", icon=":material/lock:",
-                 help="Cierra el registro de asistencia y genera el reporte para Preceptoría."):
+    c1, c2 = st.columns(2)
+    with c1:
+        _boton_pdf(registro.clase_id, "Descargar PDF para Preceptoría")
+    if c2.button("Cerrar clase", type="primary", icon=":material/lock:", width="stretch",
+                 help="Deja de aceptar presentes. El PDF lo descargás cuando lo necesites."):
         materia.cerrar_clase(registro.clase_id)
-        guardar_reporte_clase(registro.clase_id)
-        st.session_state["clase_recien_cerrada"] = {"clase_id": registro.clase_id, "materia_id": materia.id}
+        st.toast("Clase cerrada. El PDF sigue disponible en esta pestaña.")
         st.rerun()
 
 
@@ -389,30 +336,27 @@ def _hora_tarde(hora_inicio: str, tolerancia: int) -> str:
     return f"{total // 60 % 24:02d}:{total % 60:02d}"
 
 
-def _panel_reporte(clase_id: int, recien_cerrada: bool = False) -> None:
-    pdf = reporte_clase(clase_id) or guardar_reporte_clase(clase_id)
-    nombre = nombre_reporte_clase(clase_id)
-    with st.container(border=True):
-        if recien_cerrada:
-            st.success("Clase cerrada. El reporte de asistencia en PDF está listo para Preceptoría.")
-        c1, c2 = st.columns(2)
-        c1.download_button("Descargar reporte PDF", pdf, file_name=nombre, mime="application/pdf",
-                           key=f"pdf_clase_{clase_id}", width="stretch", type="primary", icon=":material/download:")
-        with c2:
-            boton_drive(nombre, pdf, f"drive_clase_{clase_id}")
+def _boton_pdf(clase_id: int, etiqueta: str, clave: str = "") -> None:
+    """El PDF se arma recién al tocar el botón, con la asistencia de ese momento (no se guarda al cerrar)."""
+    st.download_button(etiqueta, lambda: pdf_reporte_clase(clase_id), file_name=nombre_reporte_clase(clase_id),
+                       mime="application/pdf", key=f"pdf_clase_{clase_id}{clave}", width="stretch",
+                       icon=":material/picture_as_pdf:",
+                       help="Reporte con la lista de presentes, tardes y ausentes para presentar en Preceptoría.")
 
 
-@st.fragment(run_every=timedelta(seconds=2))
+@st.fragment(run_every=timedelta(seconds=VENTANA_SEGUNDOS))
 def _qr_dinamico(clase_id: int) -> None:
-    """QR y PIN se recalculan cada 2 s: el cambio de ventana (30 s) se refleja enseguida, sin desfase."""
+    """QR y PIN salen del mismo instante y se renuevan juntos cada 10 s (sin parpadeos intermedios).
+
+    Cada código se sigue aceptando unos segundos más, así nadie queda afuera si escanea justo en el cambio."""
     auth.registrar_actividad()  # proyectar el QR cuenta como actividad del docente
     registro = RegistroAsistencia(clase_id)
-    token, pin, restante = registro.codigos_proyeccion()
-    with st.container(border=True):
+    token, pin, _ = registro.codigos_proyeccion()
+    with st.container(border=True, key="sia_qr_clase"):
         st.markdown("**QR de asistencia para proyectar**")
-        st.caption("Quien todavía no tiene cuenta puede crear su acceso al escanearlo.")
+        st.caption(f"Quien todavía no tiene cuenta puede crear su acceso al escanearlo. El QR y el PIN cambian "
+                   f"juntos cada {VENTANA_SEGUNDOS} segundos.")
         st.image(generar_qr_png(contenido_asistencia(token), box_size=12), width=320)
-        st.progress(restante / VENTANA_SEGUNDOS, text=f"Código firmado · cambia en {restante} s")
         st.caption("PIN para quienes no pueden usar la cámara")
         codigo(pin, grande=True)
 
@@ -422,7 +366,7 @@ def _filas_presentes(presentes: pd.DataFrame) -> list[dict]:
              "metodo": METODOS.get(f.metodo, f.metodo)} for f in presentes.itertuples()]
 
 
-@st.fragment(run_every=timedelta(seconds=4))
+@st.fragment(run_every=timedelta(seconds=5))
 def _panel_presentes(clase_id: int, materia_id: int) -> None:
     materia = Materia.obtener(materia_id)
     presentes = RegistroAsistencia(clase_id).presentes()
@@ -443,6 +387,7 @@ def _marcado_manual(docente: Docente, materia: Materia, registro: RegistroAsiste
     if alumnos.empty:
         st.caption("No hay alumnos inscriptos.")
         return
+    st.caption("Para quien no pudo escanear el QR ni usar el PIN.")
     ids_presentes = set(presentes["id"].tolist())
     opciones = {int(f.id): f"{f.apellido}, {f.nombre} ({f.dni})" for f in alumnos.itertuples()}
     pendientes = [i for i in opciones if i not in ids_presentes]
@@ -488,11 +433,10 @@ def _historial_clases(materia: Materia) -> None:
         opciones = {int(f.id): pd.to_datetime(f.fecha).strftime("%d/%m/%Y") + (f" · {f.tema}" if f.tema else "")
                     for f in cerradas.itertuples()}
         c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
-        elegida = c1.selectbox("Reporte PDF de una clase cerrada", list(opciones), format_func=opciones.get,
+        elegida = c1.selectbox("PDF de asistencia de una clase anterior", list(opciones), format_func=opciones.get,
                                key=f"reporte_hist_{materia.id}")
-        pdf = reporte_clase(elegida) or guardar_reporte_clase(elegida)
-        c2.download_button("Descargar PDF", pdf, file_name=nombre_reporte_clase(elegida), mime="application/pdf",
-                           key=f"dl_reporte_hist_{materia.id}", width="stretch", icon=":material/download:")
+        with c2:
+            _boton_pdf(elegida, "Descargar PDF", clave="_hist")
 
 
 # ---------------------------------------------------------------- Lector QR
@@ -516,34 +460,24 @@ def _tab_lector(docente: Docente, materia: Materia) -> None:
     st.caption("Escaneá el QR de la credencial de cada alumno. El QR para proyectar está en «Clase en vivo».")
     col_cam, col_res = st.columns([1.2, 1])
     with col_cam:
-        modo = st.radio("Modo", ["Cámara en vivo", "Foto", "Manual / lector USB"], horizontal=True,
+        modo = st.radio("Cómo registrar", ["Cámara", "Manual"], horizontal=True,
                         key=f"modo_lector_{clase['id']}", label_visibility="collapsed")
         nuevos: list[ResultadoMarcado] = []
-        if modo == "Cámara en vivo":
+        if modo == "Cámara":
             aviso_camara(AVISO_CAMARA)
             texto = escaner_qr(f"docente_{clase['id']}", perfil="docente")
             if texto:
-                nuevos.append(registro.procesar_credencial(texto, docente.id))
-        elif modo == "Foto":
-            st.caption("Alternativa para navegadores sin escaneo en vivo: sacá una foto nítida de la credencial.")
-            foto = st.camera_input("Credencial QR del alumno", key=f"cam_doc_{clase['id']}")
-            if foto is not None:
-                huella = hashlib.sha256(foto.getvalue()).hexdigest()
-                if st.session_state.get(f"ultima_foto_{clase['id']}") != huella:
-                    st.session_state[f"ultima_foto_{clase['id']}"] = huella
-                    textos = decodificar_qr(foto.getvalue())
-                    nuevos = ([registro.procesar_credencial(t, docente.id) for t in textos] if textos else
-                              [ResultadoMarcado(False, "error", "No se detectó ningún QR. Acercá la credencial y reintentá.")])
+                nuevos.append(registro.procesar_credencial(interpretar_codigo(texto), docente.id))
         else:
             with st.form(f"form_manual_{clase['id']}", clear_on_submit=True):
-                entrada = st.text_input("DNI del alumno o contenido de la credencial",
-                                        help="Los lectores QR USB escriben el código y envían Enter.")
+                entrada = st.text_input("DNI del alumno", max_chars=200, placeholder="Sin puntos, ej. 40111222",
+                                        help="También podés pegar el código de su credencial.")
                 if st.form_submit_button("Registrar", type="primary"):
                     entrada = entrada.strip()
                     if not entrada:
-                        nuevos = [ResultadoMarcado(False, "error", "Ingresá un DNI o escaneá una credencial.")]
-                    elif entrada.upper().startswith("SIA:STUDENT:"):
-                        nuevos = [registro.procesar_credencial(entrada, docente.id)]
+                        nuevos = [ResultadoMarcado(False, "error", "Escribí el DNI del alumno.")]
+                    elif "SIA:STUDENT:" in interpretar_codigo(entrada).upper():
+                        nuevos = [registro.procesar_credencial(interpretar_codigo(entrada), docente.id)]
                     elif not entrada.replace(".", "").isdigit():
                         nuevos = [ResultadoMarcado(False, "error", "El DNI debe contener solo números.")]
                     else:
@@ -569,7 +503,7 @@ def _exportar_asistencia(materias: list[Materia], activa: Materia | None) -> Non
         nombres = {m.id: f"{m.nombre} · {m.curso_comision}".rstrip(" ·") for m in materias}
         opciones = [None, *nombres]
         materia_id = st.selectbox("Materia para exportar", opciones, index=opciones.index(activa.id) if activa else 0,
-                                  format_func=lambda i: nombres.get(i, "Todas mis materias"))
+                                  format_func=lambda i: nombres.get(i, "Todas las materias"))
         seleccion = [m for m in materias if materia_id is None or m.id == materia_id]
         fechas = sorted({fecha for materia in seleccion for fecha in materia.clases()["fecha"]})
         if not fechas:
@@ -597,8 +531,20 @@ def _exportar_asistencia(materias: list[Materia], activa: Materia | None) -> Non
 
 
 def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
-    alcance = st.radio("Alcance", ["Materia activa", "Todas mis materias"], horizontal=True, key="alcance_historial")
-    seleccion = [materia] if alcance == "Materia activa" else materias
+    alcances = ["Materia activa", "Elegir materias", "Todas las materias"]
+    alcance = st.radio("Qué materias analizar", alcances, horizontal=True, key="alcance_historial")
+    if alcance == alcances[1]:
+        por_id = {m.id: m for m in materias}
+        elegidas = st.multiselect("Materias", list(por_id), default=[materia.id], key="historial_materias",
+                                  format_func=lambda i: f"{por_id[i].nombre} · {por_id[i].curso_comision}".rstrip(" ·"),
+                                  placeholder="Elegí una o más materias")
+        seleccion = [por_id[i] for i in elegidas]
+        if not seleccion:
+            st.info("Elegí al menos una materia para ver el historial.")
+            return
+        materia = seleccion[0] if len(seleccion) == 1 else materia
+    else:
+        seleccion = [materia] if alcance == alcances[0] else materias
     ids = [m.id for m in seleccion]
     multi = len(seleccion) > 1
     df = Materia.registros_df(ids)

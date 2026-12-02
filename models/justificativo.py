@@ -68,15 +68,25 @@ def _crear(conn, persona_id, institucion_id, materia_id, desde, hasta, motivo, c
             raise ValueError("Elegí un alumno inscripto en la institución y en la materia indicada.")
     else:
         raise ValueError("Rol de justificativo inválido.")
+    misma_materia = "(materia_id IS NULL OR ? IS NULL OR materia_id = ?)"
     repetido = conn.execute(
-        """SELECT 1 FROM justificativos
-           WHERE institucion_id = ? AND estudiante_id = ? AND rol = ?
-             AND fecha_desde <= ? AND fecha_hasta >= ?
-             AND (materia_id IS NULL OR ? IS NULL OR materia_id = ?)""",
+        f"""SELECT 1 FROM justificativos
+           WHERE institucion_id = ? AND estudiante_id = ? AND rol = ? AND estado <> 'rechazado'
+             AND fecha_desde <= ? AND fecha_hasta >= ? AND {misma_materia}""",
         (institucion_id, persona_id, rol, hasta.isoformat(), desde.isoformat(), materia_id, materia_id),
     ).fetchone()
     if repetido:
         raise ValueError("Ya hay un justificativo para ese período y materia.")
+    enviado_hoy = conn.execute(
+        f"""SELECT 1 FROM justificativos
+           WHERE institucion_id = ? AND estudiante_id = ? AND rol = ? AND substr(creado_en, 1, 10) = ?
+             AND fecha_desde <= ? AND fecha_hasta >= ? AND {misma_materia}""",
+        (institucion_id, persona_id, rol, hoy().isoformat(), hasta.isoformat(), desde.isoformat(), materia_id,
+         materia_id),
+    ).fetchone()
+    if enviado_hoy and creado_por == persona_id:
+        raise ValueError("Hoy ya enviaste un justificativo para esas fechas y esa materia. Si te lo rechazaron, "
+                         "podés volver a presentarlo mañana o acercarte a Preceptoría.")
     cur = conn.execute(
         """INSERT INTO justificativos (estudiante_id, institucion_id, materia_id, fecha_desde, fecha_hasta, motivo,
                archivo, archivo_nombre, archivo_mime, creado_por, creado_en, rol)
@@ -190,15 +200,25 @@ def _resolver(conn, fila, aprobar, resuelto_por, observacion) -> int:
 
 def justificar_masivo(institucion_id: int, estudiante_ids: list[int], materia_id: int | None, fecha_desde: date,
                       fecha_hasta: date, motivo: str, resuelto_por: int, *,
-                      docente_ids: list[int] | None = None) -> tuple[int, int]:
-    """Crea y aprueba de forma transaccional un justificativo por persona y rol."""
+                      docente_ids: list[int] | None = None,
+                      archivo: tuple[str, bytes, str] | None = None,
+                      observacion: str = "Justificación masiva de Preceptoría") -> tuple[int, int]:
+    """Crea y aprueba de forma transaccional un justificativo por persona y rol.
+
+    También se usa para la justificación manual en ventanilla (una persona, con comprobante opcional)."""
     elegidos = [("estudiante", i) for i in dict.fromkeys(estudiante_ids)]
     elegidos += [("docente", i) for i in dict.fromkeys(docente_ids or [])]
     if not elegidos:
         raise ValueError("Elegí al menos un alumno o docente.")
     if any(persona_id == resuelto_por for _, persona_id in elegidos):
         raise ValueError("Tu propio justificativo debe revisarlo otra persona.")
-    if errores := _validar(fecha_desde, fecha_hasta, motivo):
+    errores = _validar(fecha_desde, fecha_hasta, motivo)
+    if archivo:
+        if archivo[2] not in MIME_PERMITIDOS:
+            errores.append("El comprobante debe ser PDF o imagen (PNG, JPG, WEBP).")
+        if len(archivo[1]) > MAX_ARCHIVO:
+            errores.append("El comprobante no puede superar 5 MB.")
+    if errores:
         raise ValueError("\n".join(errores))
     registros = 0
     with get_connection() as conn:
@@ -210,9 +230,9 @@ def justificar_masivo(institucion_id: int, estudiante_ids: list[int], materia_id
             raise ValueError("Solo Preceptoría puede hacer justificaciones masivas.")
         for rol, persona_id in elegidos:
             nuevo = _crear(conn, persona_id, institucion_id, materia_id, fecha_desde, fecha_hasta, motivo,
-                           resuelto_por, None, rol)
+                           resuelto_por, archivo, rol)
             fila = conn.execute("SELECT * FROM justificativos WHERE id = ?", (nuevo,)).fetchone()
-            registros += _resolver(conn, fila, True, resuelto_por, "Justificación masiva de Preceptoría")
+            registros += _resolver(conn, fila, True, resuelto_por, observacion)
     return len(elegidos), registros
 
 

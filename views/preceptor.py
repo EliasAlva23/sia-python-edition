@@ -1,5 +1,5 @@
-"""Panel de Preceptoría: asistencia (registro manual y justificativos), docentes (alta con QR de invitación,
-clave temporal y baja), vinculación de alumnos, clases del día y consulta."""
+"""Panel de Preceptoría: registro manual de docentes (alta, asistencia e invitación con QR o enlace),
+justificativos de alumnos y docentes, clases del día y búsqueda o vinculación de personas."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -8,12 +8,7 @@ from html import escape
 import streamlit as st
 
 from core import validaciones as val
-from core.reportes import (
-    clave_alfabetica,
-    guardar_reporte_clase,
-    nombre_reporte_clase,
-    reporte_clase,
-)
+from core.reportes import clave_alfabetica, nombre_reporte_clase, pdf_reporte_clase
 from core.tiempo import hoy
 from models import asistencia_docente, cuentas, demo
 from models import justificativo as jus
@@ -22,7 +17,7 @@ from models.institucion import Institucion
 from models.materia import Materia
 from models.persona import Persona, RepositorioPersonas
 from views import personal
-from views.justificativos import bandeja
+from views.justificativos import bandeja, consulta, justificacion_manual
 from views.styles import (
     COLORES_CONDICION,
     encabezado,
@@ -55,21 +50,22 @@ def render(preceptor: Persona) -> None:
          "ambar" if sin_activar else "neutro"),
         ("Justificativos pendientes", pendientes, "para revisar", "ambar" if pendientes else "neutro"),
     ])
-    tabs = st.tabs(["Registro manual", "Docentes", "Justificativos", "Clases de hoy", "Buscar o vincular personas"],
+    tabs = st.tabs(["Registro manual de docentes", "Justificativos", "Clases de hoy", "Buscar o vincular personas"],
                    key="pre_tabs", on_change="rerun")
     with tabs[0]:
-        _registro_manual(preceptor, institucion, materias, docentes)
-    with tabs[1]:
         _docentes(preceptor, institucion, docentes)
-    with tabs[2]:
+    with tabs[1]:
         _justificativos(preceptor, institucion, materias)
-    with tabs[3]:
+    with tabs[2]:
         _clases_de_hoy(materias)
-    with tabs[4]:
-        accion = st.radio("Acción", ["Consultar historial", "Vincular alumno a una materia"],
-                          horizontal=True, key="pre_personas_accion")
-        if accion == "Vincular alumno a una materia":
+    with tabs[3]:
+        acciones = ["Consultar historial de asistencia", "Vincular un alumno a una materia",
+                    "Corregir asistencia de alumnos"]
+        accion = st.radio("¿Qué necesitás hacer?", acciones, horizontal=True, key="pre_personas_accion")
+        if accion == acciones[1]:
             _vincular(preceptor, institucion, materias)
+        elif accion == acciones[2]:
+            _registro_alumnos(preceptor, institucion, materias)
         else:
             _consultar_persona(institucion)
 
@@ -92,14 +88,10 @@ def _elegir_materia(materias: list[Materia], clave: str, institucion: Institucio
     return por_id[elegida]
 
 
-# ---------------------------------------------------------------- registro manual
-def _registro_manual(preceptor: Persona, institucion: Institucion, materias: list[Materia], docentes) -> None:
-    rol = st.radio("Registrar asistencia de", ["Alumnos", "Docentes"], horizontal=True, key="reg_rol")
-    if rol == "Docentes":
-        _registro_docente(preceptor, institucion, docentes)
-        return
-    st.caption("Para casos excepcionales: alumnos sin dispositivo, sin conexión o clases que el docente no pudo abrir. "
-               "Queda registrado como «Preceptoría».")
+# ---------------------------------------------------------------- corrección de asistencia de alumnos
+def _registro_alumnos(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
+    st.caption("Para casos excepcionales: alumnos sin celular, sin conexión o clases que el docente no pudo abrir. "
+               "Queda registrado como cargado por Preceptoría.")
     c1, c2 = st.columns([2, 1])
     with c1:
         materia = _elegir_materia(materias, "reg", institucion)
@@ -149,33 +141,29 @@ def _registro_manual(preceptor: Persona, institucion: Institucion, materias: lis
         except ValueError as exc:
             st.error(str(exc))
             return
-        if not clase["abierta"]:
-            guardar_reporte_clase(clase["id"])  # el PDF de la clase refleja la corrección
         st.toast(f"Asistencia guardada · {cambios} cambio(s)")
         st.rerun()
 
 
-def _registro_docente(preceptor: Persona, institucion: Institucion, docentes) -> None:
-    busqueda = st.text_input("Filtrar docentes por DNI o apellido", key="reg_buscar_docente")
-    opciones = personal.opciones_personas(personal.filtrar_personas(docentes, busqueda))
-    if not opciones:
-        st.info("No se encontraron docentes.")
-        return
-    docente = st.selectbox("Docente", list(opciones), format_func=opciones.get, key="reg_docente")
+def _registro_docente(preceptor: Persona, institucion: Institucion, docente: int) -> None:
+    """Asistencia del docente elegido: general (toda la jornada) o de una materia puntual."""
     materias = {m.id: m.nombre for m in Materia.de_docente(docente, institucion.id)}
     c1, c2 = st.columns(2)
-    materia = c1.selectbox("Materia", [None, *materias], format_func=lambda i: materias.get(i, "General"),
-                           key=f"reg_doc_mat_{docente}")
+    materia = c1.selectbox("Materia", [None, *materias], key=f"reg_doc_mat_{docente}",
+                           format_func=lambda i: materias.get(i, "General (toda la jornada)"))
     fecha = c2.date_input("Fecha del registro", hoy(), max_value=hoy(), format="DD/MM/YYYY", key="reg_doc_fecha")
     historial = asistencia_docente.historial(institucion.id, docente)
     alcance = historial["materia_id"].isna() if materia is None else historial["materia_id"] == materia
     actual = historial.loc[alcance & (historial["fecha"] == fecha.isoformat()), "estado"]
     previo = actual.iloc[0] if not actual.empty else None
-    st.caption(f"Estado actual · {NOMBRE_ESTADO[previo]}" if previo else "Sin registro para esa fecha y materia.")
+    st.caption(f"Ya registrado: {NOMBRE_ESTADO[previo]}" if previo else "Todavía no hay registro para esa fecha y materia.")
     with st.form(f"reg_doc_form_{docente}_{materia}_{fecha}"):
         estado = st.selectbox("Estado", ESTADOS, index=ESTADOS.index(previo) if previo else None,
-                              format_func=NOMBRE_ESTADO.get)
-        if st.form_submit_button("Guardar asistencia docente", type="primary"):
+                              format_func=NOMBRE_ESTADO.get, placeholder="Elegí el estado")
+        if st.form_submit_button("Guardar asistencia del docente", type="primary"):
+            if estado is None:
+                st.error("Elegí si estuvo presente, llegó tarde, faltó o está justificado.")
+                return
             try:
                 asistencia_docente.registrar(institucion.id, docente, materia, fecha, estado, preceptor.id)
             except ValueError as exc:
@@ -203,23 +191,27 @@ def _vincular(preceptor: Persona, institucion: Institucion, materias: list[Mater
     persona = RepositorioPersonas.por_dni(dni)
     if persona is not None:
         st.markdown(f"**{escape(persona.nombre_completo)}** · {escape(persona.email)}")
-        inscripto = materia.esta_inscripto(persona.id)
-        if inscripto:
+        if materia.esta_inscripto(persona.id):
             st.info(f"Ya está inscripto/a en {materia.nombre}.")
-        elif st.button(f"Inscribir en {materia.nombre}", type="primary", key="vin_inscribir"):
-            ok, mensaje = materia.inscribir(persona.id)
-            (st.success if ok else st.error)(mensaje)
+            return
+        with st.form("form_vincular_existente"):
+            motivo = st.text_input("Motivo u observación", max_chars=300,
+                                   placeholder="Ej. No pudo escanear el QR de inscripción")
+            if st.form_submit_button(f"Inscribir en {materia.nombre}", type="primary"):
+                ok, mensaje = materia.inscribir(persona.id, motivo)
+                (st.success if ok else st.error)(mensaje)
         return
     st.info("No hay una cuenta con ese DNI. Completá los datos para crearla e inscribir al alumno.")
     with st.form("form_alta_alumno"):
         f1 = st.columns(2)
         nombre = f1[0].text_input("Nombre *")
         apellido = f1[1].text_input("Apellido *")
-        email = st.text_input("Email *", placeholder="nombre@dominio.com")
+        email = st.text_input("Correo electrónico *", placeholder="nombre@dominio.com")
+        motivo = st.text_input("Motivo u observación", max_chars=300, placeholder="Ej. Ingresó fuera de término")
         crear = st.form_submit_button("Crear cuenta e inscribir", type="primary")
     if not crear:
         return
-    errores = val.requeridos({"Nombre": nombre, "Apellido": apellido, "Email": email})
+    errores = val.requeridos({"Nombre": nombre, "Apellido": apellido, "Correo electrónico": email})
     errores += [e for e in (val.error_nombre(nombre, "Nombre"), val.error_nombre(apellido, "Apellido"),
                             val.error_email(email)) if e]
     if errores:
@@ -231,7 +223,7 @@ def _vincular(preceptor: Persona, institucion: Institucion, materias: list[Mater
     except ValueError as exc:
         mostrar_errores([str(exc)])
         return
-    materia.inscribir(alta.persona.id)
+    materia.inscribir(alta.persona.id, motivo)
     personal.guardar_credencial("pre_alumno", alta.persona, "estudiante", alta.clave_temporal, alta.invitacion,
                                 institucion)
     st.toast(f"Cuenta creada e inscripta en {materia.nombre}")
@@ -240,16 +232,64 @@ def _vincular(preceptor: Persona, institucion: Institucion, materias: list[Mater
 
 # ---------------------------------------------------------------- docentes
 def _docentes(preceptor: Persona, institucion: Institucion, docentes) -> None:
+    st.caption("Desde acá das de alta a los docentes, registrás su asistencia y les generás la invitación "
+               "(QR o enlace) para que entren a SIA.")
     personal.tarjeta_credencial("pre_docente")
-    st.markdown("#### Docentes de la institución")
-    with st.expander("Alta de docente", expanded=docentes.empty):
-        personal.form_alta(institucion, ("docente",), "pre_docente", preceptor.id, titulo="Dar de alta un docente")
+    with st.expander("Dar de alta un docente en la institución", icon=":material/person_add:", expanded=docentes.empty):
+        personal.form_alta(institucion, ("docente",), "pre_docente", preceptor.id, titulo="Alta de docente")
     busqueda = st.text_input("Buscar docente por DNI o apellido", key="pre_doc_buscar")
     coincidencias = personal.filtrar_personas(docentes, busqueda)
-    docente_id = _gestionar_docente(preceptor, institucion, coincidencias)
-    if docente_id is not None:
+    if coincidencias.empty:
+        st.info("No se encontró ningún docente con ese DNI o apellido." if busqueda.strip()
+                else "Todavía no hay docentes. Dá de alta al primero con el formulario de arriba.")
+        return
+    nombres = personal.opciones_personas(coincidencias)
+    docente_id = st.selectbox("Docente", list(nombres), format_func=nombres.get, key="pre_doc_sel")
+    fila = coincidencias.set_index("id").loc[docente_id]
+    acceso = "todavía no activó su acceso" if fila.pendiente else "acceso activo"
+    actividad = cuentas.momento_legible(fila.ultimo_uso) or "sin actividad registrada"
+    st.caption(f"{acceso.capitalize()} · Última actividad: {actividad}")
+    secciones = st.tabs(["Registrar asistencia", "Invitación y acceso", "Carreras, materias y alumnos"])
+    with secciones[0]:
+        _registro_docente(preceptor, institucion, docente_id)
+    with secciones[1]:
+        _acceso_docente(preceptor, institucion, docente_id, nombres[docente_id], bool(fila.pendiente), fila.dni)
+    with secciones[2]:
+        st.caption("Para supervisar: qué carreras tiene asignadas, qué materias dicta, cómo viene la clase de hoy "
+                   "y qué alumnos tiene inscriptos en cada una.")
         _asignar_carreras_docente(docente_id, preceptor, institucion)
         _materias_del_docente(docente_id, institucion)
+
+
+def _acceso_docente(preceptor: Persona, institucion: Institucion, docente_id: int, nombre: str, pendiente: bool,
+                    dni: str) -> None:
+    if demo.es_cuenta_demo(dni):
+        st.caption("Es una cuenta de demostración: su acceso no se restablece ni se da de baja.")
+        return
+    st.caption("La invitación genera una clave temporal, un QR y un enlace de un solo uso. Podés mostrarle el QR, "
+               "descargarlo o copiar el enlace y mandárselo por un medio privado. Al entrar, crea su propia contraseña.")
+    c1, c2 = st.columns(2)
+    if cuentas.puede_gestionar_clave(docente_id, institucion.id):
+        etiqueta = "Generar una invitación nueva" if pendiente else "Restablecer acceso e invitar"
+        if c1.button(etiqueta, key=f"pre_reset_{docente_id}", icon=":material/qr_code_2:", width="stretch",
+                     type="primary", help="Crea una clave temporal, un QR y un enlace nuevos y cierra sus sesiones abiertas."):
+            temporal, token = cuentas.restablecer_clave(docente_id, institucion.id, "docente", preceptor.id)
+            persona = RepositorioPersonas.obtener(docente_id)
+            personal.guardar_credencial("pre_docente", persona, "docente", temporal, token, institucion,
+                                        motivo="restablecer")
+            st.rerun()
+    else:
+        c1.caption("Esta cuenta también se usa en otro rol o en otra institución: su acceso lo restablece la "
+                   "Administración general.")
+    with c2.popover("Dar de baja", icon=":material/person_remove:", width="stretch"):
+        st.markdown(f"**{escape(nombre)}**")
+        st.caption("Deja de tener acceso como docente en esta institución y se cierran sus sesiones. Sus materias "
+                   "y el historial de asistencia se conservan para consulta.")
+        confirmar = st.checkbox("Sí, quiero darlo de baja", key=f"pre_baja_ok_{docente_id}")
+        if st.button("Confirmar baja", type="primary", disabled=not confirmar, key=f"pre_baja_{docente_id}"):
+            cuentas.dar_de_baja(docente_id, institucion.id, "docente")
+            st.toast("Docente dado de baja")
+            st.rerun()
 
 
 def _asignar_carreras_docente(docente_id: int, preceptor: Persona, institucion: Institucion) -> None:
@@ -259,88 +299,61 @@ def _asignar_carreras_docente(docente_id: int, preceptor: Persona, institucion: 
     disponibles = propias or {int(f.id): f.nombre for f in institucion.carreras().itertuples()}
     if not disponibles:
         return
-    actuales = [i for i, _ in institucion.carreras_de_docente(docente_id)]
-    with st.expander("Asignar carreras al docente"):
-        with st.form(f"pre_doc_car_{docente_id}"):
-            elegidas = st.multiselect("Carreras del docente", list(disponibles),
-                                      default=[i for i in actuales if i in disponibles], format_func=disponibles.get)
-            if st.form_submit_button("Guardar carreras"):
-                try:
-                    institucion.asignar_carreras(docente_id, elegidas, preceptor_id=preceptor.id)
-                except ValueError as exc:
-                    st.error(str(exc))
-                else:
-                    st.toast("Carreras asignadas")
-                    st.rerun()
+    actuales = [i for i, _ in institucion.carreras_de_docente(docente_id) if i in disponibles]
+    with st.form(f"pre_doc_car_{docente_id}"):
+        elegidas = st.multiselect("Carreras del docente", list(disponibles), default=actuales,
+                                  format_func=disponibles.get, placeholder="Elegí una o más carreras")
+        if st.form_submit_button("Guardar carreras"):
+            try:
+                institucion.asignar_carreras(docente_id, elegidas, preceptor_id=preceptor.id)
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.toast("Carreras asignadas")
+                st.rerun()
 
 
 def _materias_del_docente(docente_id: int, institucion: Institucion) -> None:
-    st.markdown("##### Materias del docente elegido")
+    materias = Materia.de_docente(docente_id, institucion.id)
     filas = []
-    for m in Materia.de_docente(docente_id, institucion.id):
+    for m in materias:
         clase = m.clase_de_hoy()
         hoy_txt = "Sin abrir" if clase is None else ("Abierta" if clase["abierta"] else "Cerrada")
         filas.append({"materia": m.nombre, "curso": m.curso_comision or None, "horario": m.dia_horario or None,
                       "alumnos": len(m.alumnos()), "hoy": hoy_txt})
-    tabla_html(filas, {"materia": "Materia", "curso": "Curso", "horario": "Horario", "alumnos": "Alumnos",
+    tabla_html(filas, {"materia": "Materia", "curso": "Curso", "horario": "Días y horario", "alumnos": "Alumnos",
                        "hoy": "Clase de hoy"}, vacio="No tiene materias activas en la institución.")
-    materias = {m.id: m for m in Materia.de_docente(docente_id, institucion.id)}
     if materias:
-        with st.expander("Ver alumnos de una materia"):
-            materia_id = st.selectbox("Materia", list(materias), format_func=lambda i: materias[i].nombre,
-                                      key="pre_detalle_materia")
-            tabla_html(materias[materia_id].alumnos().to_dict("records"),
-                       {"apellido": "Apellido", "nombre": "Nombre", "dni": "DNI"},
-                       "No hay alumnos inscriptos.", clave=f"pre_materia_{materia_id}")
-
-
-def _gestionar_docente(preceptor: Persona, institucion: Institucion, docentes) -> int | None:
-    with st.container(border=True):
-        st.markdown("##### Supervisar o gestionar un docente")
-        if docentes.empty:
-            st.caption("No se encontraron docentes.")
-            return None
-        nombres = personal.opciones_personas(docentes)
-        docente_id = st.selectbox("Docente", list(nombres), format_func=nombres.get, key="pre_doc_sel")
-        fila = docentes.set_index("id").loc[docente_id]
-        acceso = "Pendiente de activar" if fila.pendiente else "Activo"
-        actividad = cuentas.momento_legible(fila.ultimo_uso) or "sin actividad registrada"
-        st.caption(f"Acceso · {acceso} | Última actividad · {actividad}")
-        if demo.es_cuenta_demo(fila.dni):
-            st.caption("Es una cuenta de demostración: su acceso no se restablece ni se da de baja.")
-            return docente_id
-        c1, c2 = st.columns(2)
-        if cuentas.puede_gestionar_clave(docente_id, institucion.id):
-            if c1.button("Restablecer acceso", key=f"pre_reset_{docente_id}", icon=":material/key:", width="stretch",
-                         help="Genera una clave temporal y un QR de invitación nuevos y cierra sus sesiones abiertas."):
-                temporal, token = cuentas.restablecer_clave(docente_id, institucion.id, "docente", preceptor.id)
-                persona = RepositorioPersonas.obtener(docente_id)
-                personal.guardar_credencial("pre_docente", persona, "docente", temporal, token, institucion,
-                                            motivo="restablecer")
-                st.rerun()
-        else:
-            c1.caption("Su cuenta también se usa en otro rol o institución: el acceso lo restablece la "
-                       "Administración general.")
-        with c2.popover("Dar de baja", icon=":material/person_remove:", width="stretch"):
-            st.markdown(f"**{escape(nombres[docente_id])}**")
-            st.caption("Deja de tener acceso como docente en esta institución y se cierran sus sesiones. Sus materias "
-                       "y el historial de asistencia se conservan para consulta.")
-            confirmar = st.checkbox("Confirmo la baja", key=f"pre_baja_ok_{docente_id}")
-            if st.button("Dar de baja", type="primary", disabled=not confirmar, key=f"pre_baja_{docente_id}"):
-                cuentas.dar_de_baja(docente_id, institucion.id, "docente")
-                st.toast("Docente dado de baja")
-                st.rerun()
-    return docente_id
+        por_id = {m.id: m for m in materias}
+        materia_id = st.selectbox("Ver los alumnos de", list(por_id), format_func=lambda i: por_id[i].nombre,
+                                  key="pre_detalle_materia")
+        tabla_html(por_id[materia_id].alumnos().to_dict("records"),
+                   {"apellido": "Apellido", "nombre": "Nombre", "dni": "DNI"},
+                   "No hay alumnos inscriptos.", clave=f"pre_materia_{materia_id}")
 
 
 # ---------------------------------------------------------------- justificativos
 def _justificativos(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
-    bandeja(institucion, preceptor.id, clave="pre")
-    st.divider()
-    st.markdown("#### Justificación masiva")
+    secciones = ["Pendientes de decisión", "Consultar justificativos", "Justificación manual", "Justificación masiva"]
+    seccion = st.radio("Sección", secciones, horizontal=True, key="pre_jus_seccion", label_visibility="collapsed")
+    if seccion == secciones[0]:
+        bandeja(institucion, preceptor.id, clave="pre")
+    elif seccion == secciones[1]:
+        st.caption("Todos los justificativos cargados (pendientes, aprobados y rechazados). Tocá el ojito para ver "
+                   "el detalle y el comprobante.")
+        consulta(institucion, materias, clave="pre_con")
+    elif seccion == secciones[2]:
+        justificacion_manual(institucion, preceptor.id, clave="pre_man")
+    else:
+        _justificacion_masiva(preceptor, institucion, materias)
+
+
+def _justificacion_masiva(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
+    st.caption("Para justificar a varias personas a la vez (por ejemplo, una salida educativa o un acto). "
+               "Queda aprobado en el momento.")
     por_id = {m.id: m for m in materias}
     materia_id = st.selectbox("Materia", [None, *por_id], key="mas_materia",
-                              format_func=lambda i: "General" if i is None else por_id[i].nombre)
+                              format_func=lambda i: "Todas las materias" if i is None else por_id[i].nombre)
     docentes = institucion.personas("docente")
     if materia_id:
         alumnos = por_id[materia_id].alumnos()
@@ -361,7 +374,7 @@ def _justificativos(preceptor: Persona, institucion: Institucion, materias: list
         desde = c1.date_input("Desde", value=hoy(), max_value=hoy(), format="DD/MM/YYYY", key="mas_desde")
         hasta = c2.date_input("Hasta", value=hoy(), max_value=hoy(), format="DD/MM/YYYY", key="mas_hasta")
         motivo = st.text_input("Motivo", max_chars=300, placeholder="Ej. Salida educativa al museo")
-        enviar = st.form_submit_button("Justificar", type="primary")
+        enviar = st.form_submit_button("Justificar a todos", type="primary")
     if enviar:
         try:
             cantidad, registros = jus.justificar_masivo(institucion.id, elegidos, materia_id, desde, hasta, motivo,
@@ -369,7 +382,7 @@ def _justificativos(preceptor: Persona, institucion: Institucion, materias: list
         except ValueError as exc:
             mostrar_errores(str(exc).split("\n"))
         else:
-            st.toast(f"{cantidad} personas justificadas · {registros} registros actualizados")
+            st.toast(f"Personas justificadas: {cantidad}. Clases actualizadas: {registros}")
             st.rerun()
 
 
@@ -391,18 +404,18 @@ def _clases_de_hoy(materias: list[Materia]) -> None:
                        "presentes": "Presentes", "inscriptos": "Inscriptos"}, vacio="No hay materias activas.")
     if cerradas:
         c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
-        elegida = c1.selectbox("Reporte PDF de una clase cerrada hoy", list(cerradas), format_func=cerradas.get, key="pre_pdf")
-        pdf = reporte_clase(elegida) or guardar_reporte_clase(elegida)
-        c2.download_button("Descargar PDF", pdf, file_name=nombre_reporte_clase(elegida), mime="application/pdf",
-                           width="stretch", icon=":material/download:", key="pre_pdf_dl")
+        elegida = c1.selectbox("PDF de asistencia de una clase cerrada hoy", list(cerradas), format_func=cerradas.get,
+                               key="pre_pdf")
+        c2.download_button("Descargar PDF", lambda: pdf_reporte_clase(elegida), file_name=nombre_reporte_clase(elegida),
+                           mime="application/pdf", width="stretch", icon=":material/download:", key="pre_pdf_dl")
 
 
 # ---------------------------------------------------------------- consulta
 def _consultar_persona(institucion: Institucion) -> None:
-    tipo = st.radio("Consultar", ["Alumno", "Docente"], horizontal=True, key="pre_consultar_rol")
+    tipo = st.radio("Consultar el historial de", ["Alumno", "Docente"], horizontal=True, key="pre_consultar_rol")
     busqueda = st.text_input("Buscar por DNI o apellido", key="pre_buscar").strip()
     if len(busqueda) < 2:
-        st.caption("Escribí al menos 2 caracteres.")
+        st.caption("Escribí al menos 2 letras o números del DNI o del apellido.")
         return
     if tipo == "Alumno":
         personas = institucion.personas("estudiante")

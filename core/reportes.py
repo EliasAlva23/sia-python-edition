@@ -22,7 +22,8 @@ _RAIZ = Path(__file__).resolve().parent.parent
 _LOGO = next((p for p in (_RAIZ / "static" / "icon-192.png", _RAIZ / "assets" / "logo_ies11.png") if p.exists()), None)
 _REEMPLAZOS = {"—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’": "'", "…": "...", "•": "-", "→": "->"}
 _ESTADOS = {"presente": "Presente", "tarde": "Tarde", "justificado": "Justificado", "ausente": "Ausente"}
-_METODOS = {"qr_credencial": "QR credencial", "qr_clase": "QR de clase", "pin": "PIN", "manual": "Manual"}
+_METODOS = {"qr_credencial": "QR credencial", "qr_clase": "QR de clase", "pin": "PIN", "manual": "Manual",
+            "preceptoria": "Preceptoría", "justificativo": "Justificativo"}
 AZUL_NOCHE = (0, 52, 103)
 AZUL = (52, 111, 176)
 LAVANDA_SUAVE = (238, 240, 250)

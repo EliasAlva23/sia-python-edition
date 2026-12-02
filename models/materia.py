@@ -320,6 +320,27 @@ class Materia:
         actualizada = Materia.obtener(self._id)
         self.__dict__.update(actualizada.__dict__)
 
+    def asignar_docente(self, docente_id: int) -> None:
+        """Rectoría cambia el docente a cargo (debe tener el rol docente en la institución de la materia)."""
+        with get_connection() as conn:
+            es_docente = conn.execute(
+                "SELECT 1 FROM membresias WHERE usuario_id = ? AND institucion_id = ? AND rol = 'docente'",
+                (docente_id, self._institucion_id),
+            ).fetchone()
+            if not es_docente:
+                raise ValueError("Elegí un docente de la institución.")
+            conn.execute("UPDATE materias SET docente_id = ? WHERE id = ?", (docente_id, self._id))
+        self._docente_id = docente_id
+
+    def reactivar(self) -> None:
+        with get_connection() as conn:
+            conn.execute("UPDATE materias SET activa = 1 WHERE id = ?", (self._id,))
+        self._activa = True
+
+    @property
+    def activa(self) -> bool:
+        return self._activa
+
     # ----- programa de la materia (PDF) -----
     def guardar_programa(self, nombre: str, contenido: bytes) -> None:
         error = error_pdf(nombre, contenido)
@@ -368,8 +389,10 @@ class Materia:
         self._activa = False
 
     # ----- inscripciones -----
-    def inscribir(self, estudiante_id: int) -> tuple[bool, str]:
-        """Idempotente: inscribir dos veces no duplica. Vincula al alumno con la institución de la materia."""
+    def inscribir(self, estudiante_id: int, observacion: str = "") -> tuple[bool, str]:
+        """Idempotente: inscribir dos veces no duplica. Vincula al alumno con la institución de la materia.
+
+        observacion: motivo de la vinculación cuando la hace Preceptoría."""
         with get_connection() as conn:
             usuario = conn.execute("SELECT rol FROM usuarios WHERE id = ? AND activo = 1", (estudiante_id,)).fetchone()
             es_estudiante = usuario is not None and (usuario["rol"] == "estudiante" or conn.execute(
@@ -383,9 +406,9 @@ class Materia:
                     (estudiante_id, self._institucion_id, ahora_iso()),
                 )
             cur = conn.execute(
-                """INSERT INTO inscripciones (materia_id, estudiante_id, inscripto_en) VALUES (?, ?, ?)
+                """INSERT INTO inscripciones (materia_id, estudiante_id, inscripto_en, observacion) VALUES (?, ?, ?, ?)
                    ON CONFLICT (materia_id, estudiante_id) DO NOTHING""",
-                (self._id, estudiante_id, ahora_iso()),
+                (self._id, estudiante_id, ahora_iso(), limpiar(observacion, 300)),
             )
         if cur.rowcount == 0:
             return False, f"Ya estabas inscripto/a en {self._nombre}."
@@ -410,14 +433,15 @@ class Materia:
         with get_connection() as conn:
             filas = conn.execute(
                 """SELECT u.id, u.dni, u.apellido, u.nombre, u.email, u.legajo,
-                          i.inscripto_en, i.resultado
+                          i.inscripto_en, i.resultado, i.observacion
                    FROM inscripciones i JOIN usuarios u ON u.id = i.estudiante_id
                    WHERE i.materia_id = ? ORDER BY u.apellido, u.nombre""",
                 (self._id,),
             ).fetchall()
         return pd.DataFrame(
             [dict(f) for f in filas],
-            columns=["id", "dni", "apellido", "nombre", "email", "legajo", "inscripto_en", "resultado"],
+            columns=["id", "dni", "apellido", "nombre", "email", "legajo", "inscripto_en", "resultado",
+                     "observacion"],
         )
 
     def establecer_resultado(self, estudiante_id: int, resultado: str | None) -> None:
@@ -440,11 +464,15 @@ class Materia:
 
     # ----- clases -----
     def abrir_clase(self, tema: str = "") -> int:
-        """Abre (o reabre) la clase de hoy; idempotente por fecha."""
+        """Abre (o reabre) la clase de hoy; idempotente por fecha.
+
+        Si la clase ya se había cerrado, queda marcada como «reabierta»: los presentes que se registren desde
+        ese momento cuentan como llegada tarde."""
         with get_connection() as conn:
             conn.execute(
                 """INSERT INTO clases (materia_id, fecha, tema, abierta, creado_en) VALUES (?, ?, ?, 1, ?)
                    ON CONFLICT (materia_id, fecha) DO UPDATE SET
+                       reabierta = CASE WHEN clases.abierta = 0 THEN 1 ELSE clases.reabierta END,
                        abierta = 1,
                        tema = CASE WHEN excluded.tema <> '' THEN excluded.tema ELSE clases.tema END""",
                 (self._id, hoy().isoformat(), (tema or "").strip(), ahora_iso()),

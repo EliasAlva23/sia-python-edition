@@ -114,7 +114,7 @@ def test_alumno_sin_cuenta_crea_su_acceso_desde_el_qr_de_la_clase(app, instituci
     assert not app.exception
     assert "Crear mi acceso de estudiante" in [e.label for e in app.expander]
     for etiqueta, valor in (("Nombre *", "Ana"), ("Apellido *", "Pérez"), ("DNI *", "45111222"),
-                            ("Email *", "ana@ejemplo.com"), ("Contraseña *", "Clave2026x"),
+                            ("Correo electrónico *", "ana@ejemplo.com"), ("Contraseña *", "Clave2026x"),
                             ("Repetir contraseña *", "Clave2026x")):
         _campo(app, etiqueta).input(valor)
     _boton(app, "Crear acceso y continuar").click().run()
@@ -140,11 +140,11 @@ def test_preceptoria_da_de_alta_un_docente_con_qr(app, institucion):
     _ingresar(app, "28111222", "Preceptoria2026")
     assert not app.exception
     textos = _textos(app)
-    assert "Panel de Preceptoría" in textos and "Docentes" in [t.label for t in app.tabs]
+    assert "Panel de Preceptoría" in textos and "Registro manual de docentes" in [t.label for t in app.tabs]
     _campo(app, "DNI *").input("30555666")
     _campo(app, "Nombre").input("Pablo")
     _campo(app, "Apellido").input("Ruiz")
-    _campo(app, "Email").input("pablo@ejemplo.com")
+    _campo(app, "Correo electrónico").input("pablo@ejemplo.com")
     _boton(app, "Dar de alta y generar invitación").click().run()
     assert not app.exception
     nuevo = RepositorioPersonas.por_dni("30555666")

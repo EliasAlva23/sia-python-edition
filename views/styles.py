@@ -701,6 +701,8 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
 /* stToolbar: oculto con visibility porque contiene el botón ">>" de la barra lateral en celulares. */
 [data-testid="stToolbar"] { visibility: hidden !important; }
 [data-testid="stExpandSidebarButton"] { visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; }
+/* Ayudas fijas de Streamlit en inglés («Press Enter to submit form») y el bloque del traductor de la interfaz. */
+[data-testid="InputInstructions"], .st-key-sia_idioma, .st-key-sia_cookies { display: none !important; }
 """
 
 SELECTORES_FLOTANTES_CLOUD = ", ".join([
@@ -807,7 +809,7 @@ def panel_login(items: list[tuple[str, str]]) -> None:
         f'<div class="sia-login-marca">{_fondo_organico(t["primario"], t["secundario"])}'
         f'<div class="marca">{logo_html(52)}<div><b>{_html(t["corto"])}</b><small>{_html(t["nombre"])}</small></div></div>'
         f'<div class="centro"><span class="eyebrow">{PRODUCTO} · {PRODUCTO_LARGO}</span>'
-        f'<h2>¡Hola de nuevo!</h2><p>Ingresá para registrar y consultar la asistencia de {_html(t["corto"])}, '
+        f'<h2>Tu asistencia, al día</h2><p>Ingresá para registrar y consultar la asistencia de {_html(t["corto"])}, '
         f"desde la compu o el celular.</p><ul>{lista}</ul></div>"
         f'<div class="pie">{escape(ATRIBUCION)}</div></div>',
         unsafe_allow_html=True,

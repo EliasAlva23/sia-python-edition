@@ -57,7 +57,8 @@ def sincronizar_cookies() -> None:
         duracion = "" if valor and segundos is None else f"; max-age={segundos if valor else 0}"
         contenido = f"{nombre}=" + (valor or "") + f"; path=/{duracion}; SameSite=Lax"
         instrucciones.append(f"document.cookie = {json.dumps(contenido)} + (location.protocol === 'https:' ? '; Secure' : '');")
-    st.html("<script>" + "".join(instrucciones) + "</script>", unsafe_allow_javascript=True)
+    with st.container(key="sia_cookies"):
+        st.html("<script>" + "".join(instrucciones) + "</script>", unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------- estado de sesión
@@ -217,28 +218,6 @@ def render_acceso() -> None:
             )
             if pendiente:
                 _registro_desde_clase(pendiente)
-            with st.expander("Usar SIA en el celular", icon=":material/install_mobile:"):
-                st.write("SIA se adapta a tu pantalla. Para tenerla a mano, abrí el menú de Chrome en Android "
-                         "o tocá Compartir en Safari en iPhone y elegí «Agregar a pantalla de inicio».")
-            _ayuda_demo()
-
-
-def _ayuda_demo() -> None:
-    """Bloque discreto con los accesos de prueba y cómo entra la Administración general."""
-    if not demo.habilitada() or demo.institucion() is None:
-        return
-    with st.expander("Cuentas de prueba (demostración)", icon=":material/science:"):
-        filas = "".join(
-            f'<div class="fila"><b>{escape(perfil)}</b><span>Usuario <code>{escape(dni)}</code> · Clave '
-            f"<code>{escape(demo.clave())}</code></span><span class='sia-muted'>{escape(nombre)}</span></div>"
-            for perfil, dni, nombre in demo.cuentas_de_prueba())
-        st.markdown(
-            f'<div class="sia-demo">{filas}<p>Son datos ficticios del «{escape(demo.NOMBRE)}» (enlace <code>?i=demo</code>): '
-            "podés recorrer los paneles sin tocar datos reales.</p><p><b>Administración general:</b> ingresá con el DNI "
-            "configurado en <code>SIA_SUPERADMINS</code> (Secrets de Streamlit). La primera vez, con la clave "
-            "<code>SIA_SUPERADMIN_CLAVE_INICIAL</code>; después el sistema te pide crear la tuya.</p></div>",
-            unsafe_allow_html=True,
-        )
 
 
 def _accion_pendiente_vigente() -> dict | None:
@@ -367,7 +346,7 @@ def _registro_desde_clase(pendiente: dict) -> None:
             apellido = fila1[1].text_input("Apellido *", autocomplete="family-name")
             fila2 = st.columns(2)
             dni = fila2[0].text_input("DNI *", help="Solo números, sin puntos.", max_chars=10)
-            email = fila2[1].text_input("Email *", placeholder="nombre@correo.com", autocomplete="email")
+            email = fila2[1].text_input("Correo electrónico *", placeholder="nombre@correo.com", autocomplete="email")
             legajo = st.text_input("Legajo (opcional)", max_chars=30)
             fila3 = st.columns(2)
             password = fila3[0].text_input("Contraseña *", type="password", autocomplete="new-password",
@@ -376,7 +355,7 @@ def _registro_desde_clase(pendiente: dict) -> None:
             enviar = st.form_submit_button("Crear acceso y continuar", type="primary", width="stretch")
     if not enviar:
         return
-    errores = val.requeridos({"Nombre": nombre, "Apellido": apellido, "DNI": dni, "Email": email,
+    errores = val.requeridos({"Nombre": nombre, "Apellido": apellido, "DNI": dni, "Correo electrónico": email,
                               "Contraseña": password, "Repetir contraseña": confirmar})
     errores += [e for e in (val.error_nombre(nombre, "Nombre"), val.error_nombre(apellido, "Apellido"),
                             val.error_dni(dni), val.error_email(email)) if e]

@@ -50,6 +50,7 @@ from models.asistencia import RegistroAsistencia  # noqa: E402
 from models.institucion import NOMBRES_ROL, mensaje_sistema  # noqa: E402
 from models.materia import Materia  # noqa: E402
 from views import alumno, auth, directivo, docente, preceptor, superadmin  # noqa: E402
+from views.idioma import traducir_interfaz  # noqa: E402
 from views.pwa import inyectar_pwa  # noqa: E402
 from views.styles import footer, inyectar_css, marca_sidebar, selector_tema  # noqa: E402
 
@@ -64,6 +65,10 @@ def _capturar_enlace_qr() -> None:
     sin que expire la ventana de 30 s del QR dinámico.
     """
     parametros = st.query_params
+    if "credencial" in parametros:
+        st.session_state["credencial_escaneada"] = parametros["credencial"]
+        del st.query_params["credencial"]
+        return
     if "invitacion" in parametros:
         token = parametros["invitacion"]
         del st.query_params["invitacion"]
@@ -86,6 +91,34 @@ def _capturar_enlace_qr() -> None:
     for clave in ("asistencia", "inscribir", "f"):
         if clave in st.query_params:
             del st.query_params[clave]
+
+
+def _mostrar_credencial_escaneada(persona) -> None:
+    """QR de credencial abierto con la cámara del celular: valida la credencial y, si quien la escanea es un
+    docente con una clase abierta hoy en la que el alumno está inscripto, le registra el presente."""
+    payload = st.session_state.pop("credencial_escaneada", None)
+    if not payload:
+        return
+    from models.persona import Estudiante, RepositorioPersonas
+
+    dni = Estudiante.verificar_credencial(payload)
+    alumno = RepositorioPersonas.por_dni(dni) if dni else None
+    if alumno is None:
+        st.error("Esta credencial no es válida: puede estar adulterada o pertenecer a otra instalación de SIA.")
+        return
+    oculto = f"{'•' * (len(alumno.dni) - 3)}{alumno.dni[-3:]}"
+    if persona is not None and st.session_state.get("usuario_rol") == "docente":
+        for materia in Materia.de_docente(persona.id, st.session_state.get("institucion_id")):
+            clase = materia.clase_de_hoy()
+            if clase and clase["abierta"] and materia.esta_inscripto(alumno.id):
+                resultado = RegistroAsistencia(clase["id"]).procesar_credencial(payload, persona.id)
+                (st.success if resultado.ok else st.error)(f"{materia.nombre}: {resultado.mensaje}")
+                return
+        st.info(f"Credencial válida de {alumno.nombre_completo} (DNI {oculto}), pero no está inscripto/a en "
+                "ninguna de tus clases abiertas hoy.")
+        return
+    st.success(f"Credencial válida: {alumno.nombre_completo} · DNI {oculto}. Para registrar el presente, la "
+               "escanea el docente desde «Lector QR».")
 
 
 def _barra_lateral(persona) -> None:
@@ -130,6 +163,7 @@ def main() -> None:
         logging.getLogger("sia").exception("No se pudieron preparar los datos de demostración")
     _capturar_enlace_qr()
     persona = auth.usuario_actual()
+    _mostrar_credencial_escaneada(persona)
     if persona is None:
         auth.render_acceso()  # aplica la identidad de la institución elegida
     elif auth.debe_cambiar_password(persona):
@@ -147,6 +181,8 @@ def main() -> None:
         PANELES[rol].render(persona)
         _pie_barra_lateral(persona)
     footer()
+    with st.container(key="sia_idioma"):
+        traducir_interfaz()  # controles de Streamlit (carga de archivos, calendario, selectores) en español
     auth.sincronizar_cookies()
     inyectar_pwa()
 

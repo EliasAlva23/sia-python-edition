@@ -202,6 +202,32 @@ class Institucion:
             ).fetchall()
         return [(f["id"], f["nombre"]) for f in filas]
 
+    def preceptores_de_carrera(self, carrera_id: int) -> list[int]:
+        with get_connection() as conn:
+            filas = conn.execute(
+                """SELECT pc.usuario_id FROM preceptor_carreras pc JOIN carreras c ON c.id = pc.carrera_id
+                   JOIN membresias m ON m.usuario_id = pc.usuario_id AND m.institucion_id = c.institucion_id
+                        AND m.rol = 'preceptor'
+                   WHERE pc.carrera_id = ? AND c.institucion_id = ?""",
+                (carrera_id, self.id),
+            ).fetchall()
+        return [f["usuario_id"] for f in filas]
+
+    def designar_preceptores_carrera(self, carrera_id: int, preceptor_ids: list[int]) -> None:
+        """Rectoría designa quién de Preceptoría acompaña a una carrera (reemplaza la designación anterior)."""
+        with get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT 1 FROM carreras WHERE id = ? AND institucion_id = ?",
+                                (carrera_id, self.id)).fetchone():
+                raise ValueError("La carrera no pertenece a la institución.")
+            validos = {f["usuario_id"] for f in conn.execute(
+                "SELECT usuario_id FROM membresias WHERE institucion_id = ? AND rol = 'preceptor'", (self.id,))}
+            if not set(preceptor_ids) <= validos:
+                raise ValueError("Elegí personas con rol de Preceptoría en la institución.")
+            conn.execute("DELETE FROM preceptor_carreras WHERE carrera_id = ?", (carrera_id,))
+            conn.executemany("INSERT OR IGNORE INTO preceptor_carreras (usuario_id, carrera_id) VALUES (?, ?)",
+                             [(i, carrera_id) for i in dict.fromkeys(preceptor_ids)])
+
     def asignar_carreras(self, usuario_id: int, carrera_ids: list[int], *, preceptor_id: int | None = None) -> None:
         """Reemplaza las carreras asignadas a un docente dentro de esta institución."""
         self._asignar_carreras(usuario_id, carrera_ids, "docente", preceptor_id=preceptor_id)

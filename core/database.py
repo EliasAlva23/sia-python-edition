@@ -18,7 +18,7 @@ from typing import Iterator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("SIA_DB_PATH", BASE_DIR / "database.db"))
-SCHEMA_VERSION = "7"
+SCHEMA_VERSION = "8"
 ROLES = ("estudiante", "docente", "preceptor", "directivo")
 
 TABLAS = (
@@ -255,6 +255,12 @@ _MIGRACIONES = {
     },
     "usuarios": {
         "debe_cambiar_password": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "clases": {
+        "reabierta": "INTEGER NOT NULL DEFAULT 0",  # 1 si se cerró y se volvió a abrir: los ingresos son tardanza
+    },
+    "inscripciones": {
+        "observacion": "TEXT NOT NULL DEFAULT ''",  # motivo de la vinculación hecha por Preceptoría
     },
     "materias": {
         "curso": "TEXT NOT NULL DEFAULT ''",

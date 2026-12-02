@@ -14,7 +14,7 @@ from models.institucion import opcion
 from models.materia import Materia
 from models.persona import Estudiante
 from models.predictor_ia import PredictorRiesgoIA
-from utils.qr import decodificar_qr, generar_qr_png, interpretar_codigo
+from utils.qr import contenido_credencial, credencial_png, decodificar_qr, interpretar_codigo
 from views import graficos
 from views.escaner import escaner_qr
 from views.justificativos import formulario_personal
@@ -339,11 +339,12 @@ def _tab_historial(materias: list[Materia], df: pd.DataFrame, estudiante: Estudi
 
 # ---------------------------------------------------------------- credencial
 def _tab_credencial(estudiante: Estudiante) -> None:
-    payload = estudiante.credencial_qr()
-    col_qr, col_info = st.columns([1, 1.3])
+    contenido = contenido_credencial(estudiante.credencial_qr())
+    tarjeta = credencial_png(contenido, estudiante.nombre_completo, estudiante.dni, tema()["nombre"],
+                             tema()["primario"], estudiante.legajo)
+    col_qr, col_info = st.columns([1, 1.2])
     with col_qr:
-        with st.container(border=True):
-            st.image(generar_qr_png(payload, box_size=12), width="stretch")
+        st.image(tarjeta, width="stretch", caption="Tu credencial personal")
     with col_info:
         legajo = f" · Legajo <b>{escape(estudiante.legajo)}</b>" if estudiante.legajo else ""
         st.markdown(
@@ -352,8 +353,12 @@ def _tab_credencial(estudiante: Estudiante) -> None:
             f'<div style="font-size:1.35rem;font-weight:600;margin:.3rem 0">{escape(estudiante.nombre_completo)}</div>'
             f'<div>DNI <b>{escape(estudiante.dni)}</b>{legajo}</div>'
             f'<div class="muted">{escape(estudiante.email)}</div></div>', unsafe_allow_html=True)
-        st.markdown("Mostrá este QR al docente o a Preceptoría para registrar tu presente. Es **fijo y está firmado**: "
-                    "no vence y no se puede falsificar cambiando el DNI. Subí el brillo de la pantalla para que se lea más rápido.")
-        st.code(payload, language=None, wrap_lines=True)
-        st.download_button("Descargar credencial (PNG)", generar_qr_png(payload, box_size=16),
-                           file_name=f"credencial_sia_{estudiante.dni}.png", mime="image/png", icon=":material/download:")
+        st.markdown("**¿Para qué sirve?** Mostrale este QR a tu docente (desde «Lector QR») o a Preceptoría y queda "
+                    "registrado tu presente en la clase abierta.")
+        st.markdown("- Es **tuya y no vence**: no hace falta generarla de nuevo.\n"
+                    "- Está **firmada**: si alguien cambia el DNI, deja de valer.\n"
+                    "- Si la escaneás con la cámara del celular, abre SIA y muestra que es válida.")
+        st.caption("Subí el brillo de la pantalla para que se lea más rápido. Si no se puede escanear, decile tu DNI "
+                   "al docente: lo carga a mano.")
+        st.download_button("Descargar credencial (imagen)", tarjeta, file_name=f"credencial_sia_{estudiante.dni}.png",
+                           mime="image/png", icon=":material/download:", width="stretch")

@@ -5,8 +5,9 @@ Tokens soportados:
   * QR dinámico de clase (lo escanea el alumno):     SIA:C:<clase_id>:<ventana>:<firma>
   * PIN rotativo de 6 dígitos (ingreso manual del alumno, misma ventana que el QR).
 
-Los QR de clase rotan cada `VENTANA_SEGUNDOS` y se acepta también la ventana anterior,
-por lo que una captura compartida deja de servir en menos de un minuto.
+Los QR de clase (y el PIN) rotan cada `VENTANA_SEGUNDOS` (10 s) y se aceptan también las
+`VENTANAS_GRACIA` anteriores, así quien escanea justo en el cambio no queda afuera y una captura
+compartida deja de servir en medio minuto.
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ from core.database import get_connection
 from core.tiempo import ahora, ahora_iso, hoy
 from models.persona import Estudiante, Persona, RepositorioPersonas
 
-VENTANA_SEGUNDOS = 30
+VENTANA_SEGUNDOS = 10
+VENTANAS_GRACIA = 2  # ventanas anteriores que se siguen aceptando (≈ 30 s de validez total)
 ESTADOS = ("presente", "tarde", "justificado")
 METODOS = ("qr_credencial", "qr_clase", "pin", "manual", "preceptoria", "justificativo")
 _AUTOMATICOS = ("qr_credencial", "qr_clase", "pin")  # se les aplica la tolerancia de llegada tarde
@@ -76,7 +78,7 @@ class RegistroAsistencia:
 
     def _pin_valido(self, pin: str) -> bool:
         w = _ventana()
-        return any(hmac.compare_digest(self.generar_pin(ventana=v), pin) for v in (w, w - 1))
+        return any(hmac.compare_digest(self.generar_pin(ventana=v), pin) for v in range(w - VENTANAS_GRACIA, w + 1))
 
     def codigos_proyeccion(self) -> tuple[str, str, int]:
         """QR, PIN y segundos restantes calculados a partir del mismo instante."""
@@ -103,7 +105,7 @@ class RegistroAsistencia:
             return ResultadoMarcado(False, "error", "Estado o método inválido.")
         with get_connection() as conn:
             clase = conn.execute(
-                """SELECT c.id, c.abierta, c.fecha, c.materia_id, m.docente_id, m.nombre, m.hora_inicio,
+                """SELECT c.id, c.abierta, c.reabierta, c.fecha, c.materia_id, m.docente_id, m.nombre, m.hora_inicio,
                           m.institucion_id, COALESCE(i.tolerancia_tarde, 10) AS tolerancia
                    FROM clases c JOIN materias m ON m.id = c.materia_id
                    LEFT JOIN instituciones i ON i.id = m.institucion_id WHERE c.id = ?""",
@@ -126,7 +128,9 @@ class RegistroAsistencia:
             if alumno is None:
                 return ResultadoMarcado(False, "error", f"El alumno no está inscripto en {clase['nombre']}.")
             nombre = f"{alumno['nombre']} {alumno['apellido']}"
-            if estado == "presente" and metodo in _AUTOMATICOS:
+            if estado == "presente" and clase["reabierta"] and metodo in (*_AUTOMATICOS, "manual"):
+                estado = "tarde"  # la clase se cerró y se volvió a abrir: los ingresos posteriores son tardanza
+            elif estado == "presente" and metodo in _AUTOMATICOS:
                 estado = self._estado_por_horario(clase)
             cur = conn.execute(
                 """INSERT INTO asistencias (clase_id, estudiante_id, estado, metodo, registrado_por, registrado_en)
@@ -141,7 +145,7 @@ class RegistroAsistencia:
                 ).fetchone()
                 hora = previo["registrado_en"][11:16] if previo else "--:--"
                 return ResultadoMarcado(True, "duplicado", f"{nombre} ya tenía presente (registrado {hora}).", nombre)
-        if estado == "tarde" and metodo in _AUTOMATICOS:
+        if estado == "tarde" and metodo in (*_AUTOMATICOS, "manual"):
             return ResultadoMarcado(True, "registrado", f"Registrado con llegada tarde: {nombre}.", nombre)
         return ResultadoMarcado(True, "registrado", f"Presente registrado: {nombre}.", nombre)
 
@@ -211,7 +215,7 @@ class RegistroAsistencia:
         if not security.verificar_firma(f"SIA:C:{clase_id}:{ventana}", partes[4], 12):
             return None, "QR de clase adulterado."
         actual = _ventana()
-        if ventana not in (actual, actual - 1):
+        if not actual - VENTANAS_GRACIA <= ventana <= actual:
             return None, "El QR expiró. Escaneá el código que se proyecta ahora."
         return clase_id, None
 
