@@ -11,12 +11,13 @@ from html import escape
 
 import streamlit as st
 
+from core import correo
 from core import validaciones as val
 from core.reportes import clave_alfabetica
-from models import cuentas
+from models import actividad, cuentas
 from models.institucion import NOMBRES_ROL, Institucion
 from models.persona import Persona, RepositorioPersonas
-from utils.qr import contenido_invitacion, generar_qr_png
+from utils.qr import contenido_invitacion, generar_qr_png, url_app
 from views.styles import aviso, mostrar_errores
 
 _CLAVE_CREDENCIAL = "_credencial_{}"
@@ -40,7 +41,32 @@ def guardar_credencial(clave: str, persona: Persona, rol: str, temporal: str | N
     st.session_state[_CLAVE_CREDENCIAL.format(clave)] = {
         "nombre": persona.nombre_completo, "dni": persona.dni, "rol": rol, "temporal": temporal, "token": token,
         "institucion": institucion.nombre_corto if institucion else "", "motivo": motivo,
+        "email": persona.email, "persona_id": persona.id, "institucion_id": institucion.id if institucion else None,
+        "slug": institucion.slug if institucion else "", "nombre_pila": persona.nombre,
     }
+    titulo = "Restablecimiento de acceso" if motivo == "restablecer" else "Alta de cuenta"
+    actividad.registrar("alta", f"{titulo}: {persona.nombre_completo} ({NOMBRES_ROL.get(rol, rol)})",
+                        f"Usuario: DNI {persona.dni}. Clave temporal: su DNI (cambio obligatorio en el primer ingreso)."
+                        + (" Se generó un QR de invitación de un solo uso." if token else ""),
+                        institucion_id=institucion.id if institucion else None, usuario_id=persona.id)
+
+
+def _texto_correo_acceso(datos: dict, enlace: str | None) -> tuple[str, str]:
+    asunto = f"Tu acceso a SIA · {datos['institucion']}" if datos["institucion"] else "Tu acceso a SIA"
+    entrada = enlace or (f"{url_app()}/?i={datos['slug']}" if datos.get("slug") else url_app())
+    texto = (
+        f"Hola, {datos.get('nombre_pila') or datos['nombre']}:\n\n"
+        f"{'Se restableció' if datos['motivo'] == 'restablecer' else 'Se creó'} tu acceso a SIA · Sistema de Asistencia "
+        f"Inteligente{' de ' + datos['institucion'] if datos['institucion'] else ''} con el rol "
+        f"{NOMBRES_ROL.get(datos['rol'], datos['rol'])}.\n\n"
+        f"Usuario: {datos['dni']} (tu DNI)\n"
+        "Contraseña inicial: tu DNI\n\n"
+        f"Entrá desde este enlace: {entrada}\n"
+        + (f"(El enlace es personal, de un solo uso y vence en {cuentas.HORAS_INVITACION} horas.)\n" if enlace else "")
+        + "\nEn el primer ingreso el sistema te pide crear una contraseña propia y segura.\n\n"
+        "Si no esperabas este correo, avisá a Preceptoría de tu institución.\n"
+    )
+    return asunto, texto
 
 
 def tarjeta_credencial(clave: str) -> None:
@@ -72,6 +98,15 @@ def tarjeta_credencial(clave: str) -> None:
                 st.download_button("Descargar QR", png,
                                    file_name=f"invitacion_{datos['dni']}.png", mime="image/png",
                                    key=f"dl_inv_{clave}", icon=":material/download:", width="stretch")
+        destino = datos.get("email") or ""
+        if st.button(f"Enviar el acceso por correo a {destino}" if destino else "Enviar el acceso por correo",
+                     key=f"correo_cred_{clave}", icon=":material/forward_to_inbox:", disabled=not destino,
+                     help=None if destino else "La persona no tiene un correo cargado."):
+            asunto, texto = _texto_correo_acceso(datos, enlace)
+            resultado = correo.enviar(destino, asunto, texto, institucion_id=datos.get("institucion_id"),
+                                      usuario_id=datos.get("persona_id"))
+            (st.success if resultado.ok and not resultado.simulado else st.info if resultado.ok else st.error)(
+                resultado.mensaje)
         if st.button("Listo, ya lo entregué", key=f"cerrar_cred_{clave}", icon=":material/check:"):
             st.session_state.pop(_CLAVE_CREDENCIAL.format(clave), None)
             st.rerun()

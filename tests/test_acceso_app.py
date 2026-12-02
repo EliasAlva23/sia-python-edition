@@ -99,7 +99,7 @@ def test_qr_de_invitacion_usado_muestra_aviso(app, institucion):
     app.query_params["invitacion"] = alta.invitacion
     app.run()
     assert not app.exception
-    assert any("ya se usó" in w.value for w in app.warning)
+    assert any("ya se usó" in m.value and "sia-login-nota" in m.value for m in app.markdown)
     assert "Iniciar sesión" in _textos(app)
 
 
@@ -155,6 +155,15 @@ def test_preceptoria_da_de_alta_un_docente_con_qr(app, institucion):
     assert "Acceso creado: Pablo Ruiz" in _textos(app)
     assert "QR de invitación: un solo uso" in _textos(app)
     assert any(b.label == "Descargar QR" for b in app.get("download_button"))
+    # Sin SMTP, el acceso por correo queda «simulado» en la bandeja de salida, con usuario y enlace.
+    _boton(app, "Enviar el acceso por correo a pablo@ejemplo.com").click().run()
+    assert not app.exception
+    from models import actividad
+
+    correos = actividad.listar(institucion.id, ["correo"])
+    assert len(correos) == 1 and correos.iloc[0]["estado"] == "simulado"
+    assert "Usuario: 30555666" in correos.iloc[0]["detalle"] and "invitacion=" in correos.iloc[0]["detalle"]
+    assert not actividad.listar(institucion.id, ["alta"]).empty
     _campo(app, "Buscar docente por DNI o apellido").input("30555666").run()
     assert not app.exception
     assert "sin actividad registrada" in _textos(app)
@@ -185,3 +194,19 @@ def test_superadmin_ingresa_con_dni_y_clave_inicial(app, monkeypatch):
     assert not app.exception
     assert "Administración general" in _textos(app)
     assert {"Instituciones", "Usuarios y roles", "Sistema"} <= {t.label for t in app.tabs}
+
+
+def test_login_multirrol_entra_directo_sin_selector_de_institucion(app, institucion, otra_institucion):
+    from models import cuentas
+    from models.persona import RepositorioPersonas
+
+    alta = cuentas.crear_o_asignar(institucion.id, "docente", "30111222", "Laura", "Gómez", "laura@ejemplo.com")
+    cuentas.crear_o_asignar(otra_institucion.id, "estudiante", "30111222")
+    RepositorioPersonas.guardar_password(alta.persona, "ClaveSegura2026")
+    app.run()
+    assert all(s.label != "Institución" for s in app.selectbox)  # el login ya no pide elegir institución
+    _ingresar(app, "30111222", "ClaveSegura2026")
+    assert not app.exception
+    assert app.session_state["usuario_rol"] == "docente"  # mayor responsabilidad primero
+    assert any(s.label == "Institución" for s in app.sidebar.selectbox)  # se cambia desde la barra lateral
+    assert "Rol actual" in _textos(app)

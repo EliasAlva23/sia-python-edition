@@ -6,6 +6,7 @@ import streamlit as st
 
 from core.drive import drive_configurado, subir_archivo
 from core.reportes import excel_bytes
+from models import actividad, demo
 
 AVISO_DRIVE = (
     "<b>El envío a Google Drive todavía no está activado.</b> Para usarlo, quien administra SIA tiene que vincular "
@@ -26,14 +27,32 @@ def planilla_asistencia(registros: pd.DataFrame, fechas: list[str], materias: di
     return matriz.rename(columns={"materia_id": "Materia", "alumno": "Alumno", "dni": "DNI"})
 
 
+def _en_demo() -> bool:
+    inst = demo.institucion()
+    return inst is not None and st.session_state.get("institucion_id") == inst.id
+
+
 def boton_drive(nombre: str, contenido: bytes, clave: str, etiqueta: str = "☁️ Enviar a Google Drive") -> None:
+    contexto = {"institucion_id": st.session_state.get("institucion_id"), "usuario_id": st.session_state.get("usuario_id")}
     if not drive_configurado():
-        # Sin tooltip: el motivo se explica en un aviso a todo el ancho debajo de los botones (aviso_drive).
-        st.button(etiqueta, key=clave, disabled=True, width="stretch")
+        if not _en_demo():
+            # Sin tooltip: el motivo se explica en un aviso a todo el ancho debajo de los botones (aviso_drive).
+            st.button(etiqueta, key=clave, disabled=True, width="stretch")
+            return
+        # Demostración: se muestra el paso completo y queda registrado como «simulado» en Actividad.
+        if st.button(f"{etiqueta} (demo)", key=clave, width="stretch",
+                     help="En la demostración se simula el envío; con Drive conectado el archivo se sube de verdad."):
+            actividad.registrar("drive", f"Envío a Drive: {nombre}",
+                                f"{len(contenido) // 1024 or 1} KB. Simulado: Google Drive no está conectado.",
+                                "simulado", **contexto)
+            st.info(f"☁️ Demostración: «{nombre}» se guardaría en la carpeta institucional de Google Drive. "
+                    "Quedó registrado en Actividad.")
         return
     if st.button(etiqueta, key=clave, width="stretch", help="Guarda una copia en la carpeta institucional de Drive."):
         with st.spinner("Enviando a Google Drive…"):
             resultado = subir_archivo(nombre, contenido)
+        actividad.registrar("drive", f"Envío a Drive: {nombre}", resultado.mensaje + (f"\n{resultado.enlace}" if resultado.enlace else ""),
+                            "ok" if resultado.ok else "error", **contexto)
         if resultado.ok:
             enlace = f" [Abrir en Drive]({resultado.enlace})" if resultado.enlace else ""
             st.success(f"☁️ {resultado.mensaje}{enlace}")
@@ -59,5 +78,5 @@ def exportaciones(nombre_base: str, hojas: dict[str, pd.DataFrame], clave: str, 
 
 def aviso_drive() -> None:
     """Explica, en una caja a todo el ancho que no se recorta, por qué el envío a Drive no está disponible."""
-    if not drive_configurado():
+    if not drive_configurado() and not _en_demo():
         st.markdown(f'<div class="sia-aviso-drive" role="note">{AVISO_DRIVE}</div>', unsafe_allow_html=True)

@@ -29,6 +29,7 @@ _HTML = """
     <label class="etiqueta-camara" hidden>Cámara
       <select class="camara" aria-label="Elegir cámara"></select>
     </label>
+    <button type="button" class="cambiar" hidden>Cambiar de cámara</button>
     <button type="button" class="alternar">Pausar cámara</button>
   </div>
   <div class="visor">
@@ -41,7 +42,7 @@ _HTML = """
 """
 
 _CSS = """
-.sia-esc { font-family: 'Anek Devanagari', system-ui, sans-serif; max-width: 100%; }
+.sia-esc { font-family: 'Inter', system-ui, sans-serif; max-width: 100%; }
 .pasos { margin: 0 0 .6rem; padding-left: 1.3rem; color: #26344A; font-size: .95rem; line-height: 1.45; }
 .pasos li { margin: .1rem 0; }
 .barra { display: flex; gap: .5rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: .5rem; }
@@ -78,6 +79,7 @@ export default function (component) {
   const estadoEl = raiz.querySelector('.estado');
   const btnAlternar = raiz.querySelector('.alternar');
   const btnReintentar = raiz.querySelector('.reintentar');
+  const btnCambiar = raiz.querySelector('.cambiar');
   const opciones = data || {};
   const etiquetaCamara = raiz.querySelector('.etiqueta-camara');
   raiz.classList.toggle('oscuro', !!opciones.oscuro);
@@ -140,12 +142,23 @@ export default function (component) {
     });
     if (actual) select.value = actual;
     etiquetaCamara.hidden = camaras.length < 2;
+    btnCambiar.hidden = camaras.length < 2;
+    return camaras;
+  }
+  // Pasos concretos para volver a dar permiso, según el dispositivo.
+  function ayudaPermiso() {
+    const ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/.test(ua)) return ' En iPhone: tocá «aA» (o el ícono de la izquierda de la dirección) → ' +
+      '«Configuración del sitio web» → «Cámara» → «Permitir», y después «Reintentar».';
+    if (/Android/.test(ua)) return ' En Android: tocá el candado (o el ícono de ajustes) junto a la dirección → ' +
+      '«Permisos» → «Cámara» → «Permitir», y después «Reintentar».';
+    return ' En la computadora: hacé clic en el candado junto a la dirección → «Cámara» → «Permitir» y después «Reintentar».';
   }
   function mensajeError(e) {
     const tipo = e && e.name;
     const textos = {
-      NotAllowedError: 'No se dio permiso para usar la cámara. Para habilitarlo: tocá el candado que está al lado de la ' +
-        'dirección de la página, buscá «Cámara», elegí «Permitir» y después tocá «Reintentar». Mientras tanto podés usar el PIN.',
+      NotAllowedError: 'El navegador tiene bloqueada la cámara para esta página.' + ayudaPermiso() +
+        ' Mientras tanto podés usar el PIN o el código.',
       SecurityError: 'El navegador no deja usar la cámara en esta dirección. Abrí la app desde el enlace oficial (empieza con https) o usá el PIN.',
       NotFoundError: 'No encontramos ninguna cámara en este dispositivo. Usá el PIN o el ingreso manual.',
       NotReadableError: 'Otra aplicación está usando la cámara (por ejemplo, Zoom, Meet o WhatsApp). Cerrala y tocá «Reintentar».',
@@ -153,6 +166,19 @@ export default function (component) {
       AbortError: 'La cámara tardó en responder. Tocá «Reintentar».',
     };
     return textos[tipo] || 'No se pudo abrir la cámara. Tocá «Reintentar»; si sigue sin funcionar, usá el PIN o el ingreso manual.';
+  }
+  // Si la cámara elegida está ocupada o no responde, se prueban las demás antes de mostrar un error.
+  async function abrirAlguna(deviceId) {
+    try { return await abrir(deviceId); }
+    catch (e) {
+      if (e.name !== 'NotReadableError' && e.name !== 'AbortError' && e.name !== 'OverconstrainedError') throw e;
+      const otras = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId && d.deviceId !== deviceId);
+      for (const otra of otras) {
+        try { return await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: otra.deviceId } }, audio: false }); }
+        catch (e2) { /* se prueba la siguiente */ }
+      }
+      throw e;
+    }
   }
   async function abrir(deviceId) {
     const base = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -168,13 +194,23 @@ export default function (component) {
   }
   async function iniciar(deviceId) {
     detener();
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      estado('Este navegador no permite usar la cámara. Usá el PIN o el ingreso manual.', true); return;
+    if (!window.isSecureContext) {
+      estado('La cámara solo funciona en una dirección segura (https). Abrí la app desde su enlace oficial o usá el PIN.', true); return;
     }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      estado('Este navegador no permite usar la cámara. Probá con Chrome o Safari actualizados, o usá el PIN.', true); return;
+    }
+    try {
+      const permiso = navigator.permissions && await navigator.permissions.query({ name: 'camera' });
+      if (permiso && permiso.state === 'denied') { estado(mensajeError({ name: 'NotAllowedError' }), true); return; }
+    } catch (e) { /* Safari y Firefox no informan el permiso: se pide directamente */ }
     estado('Abriendo la cámara… Si aparece un aviso del navegador, tocá «Permitir».');
+    const demora = setTimeout(() => estado('Esperando tu permiso: buscá el aviso del navegador (arriba o abajo de la ' +
+      'pantalla) y tocá «Permitir».'), 6000);
     try {
       let guardada = null; try { guardada = localStorage.getItem(CLAVE); } catch (e) {}
-      stream = await abrir(deviceId || guardada);
+      stream = await abrirAlguna(deviceId || guardada);
+      clearTimeout(demora);
       if (!vivo) { detener(); return; }
       video.srcObject = stream;
       await video.play().catch(() => {});
@@ -186,6 +222,7 @@ export default function (component) {
       estado('Cámara lista. Apuntá al código QR y mantenelo dentro del recuadro.');
       bucle();
     } catch (e) {
+      clearTimeout(demora);
       detener();
       estado(mensajeError(e), true);
     }
@@ -221,6 +258,13 @@ export default function (component) {
   }
 
   select.addEventListener('change', () => iniciar(select.value));
+  btnCambiar.addEventListener('click', () => {
+    const opcionesCam = Array.from(select.options);
+    if (opcionesCam.length < 2) return;
+    const siguiente = opcionesCam[(select.selectedIndex + 1) % opcionesCam.length];
+    select.value = siguiente.value;
+    iniciar(siguiente.value);
+  });
   btnReintentar.addEventListener('click', () => iniciar(select.value || null));
   btnAlternar.addEventListener('click', () => {
     if (pausado || !stream) { iniciar(select.value || null); }

@@ -2,7 +2,8 @@
 
 Principios: fondo claro suave (#EEF0EC), superficies apenas teñidas (nunca blanco puro), texto en azul marino
 profundo (#142033), un color de acento (el primario de cada institución), bordes definidos, indicadores en tarjetas
-circulares y tipografía Anek Devanagari (con la fuente del sistema como respaldo). Las formas orgánicas en
+circulares y tipografía Inter (corporativa, de gran altura de x y muy legible en pantalla; con la fuente del sistema
+como respaldo). Las formas orgánicas en
 degradé se reservan para la pantalla de acceso y, muy sutiles, para el encabezado de cada panel. Los colores y el logo se toman de la institución
 activa (`configurar_tema`); si no hay ninguna, se usan los valores por defecto de SIA.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import math
 import re
 from functools import lru_cache
@@ -40,7 +42,7 @@ PALETAS = {
 }
 PRIMARIO_DEFECTO = ACERO
 SECUNDARIO_DEFECTO = VERDE_AZULADO
-FUENTE = "'Anek Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+FUENTE = "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 # Compatibilidad con módulos anteriores (constantes de la institución inicial)
 INSTITUCION = "Instituto de Educación Superior N° 11"
@@ -237,7 +239,7 @@ def _variables() -> str:
 
 _CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap');
 :root, .stApp {{ {variables}
   --radio: 14px; --radio-chico: 10px; }}
 
@@ -245,17 +247,20 @@ _CSS = """
 html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button,
 .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6, .stApp td, .stApp th, .stApp small,
 [data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"], [role="tab"], [role="option"] {{
-  font-family: {fuente} !important; -webkit-font-smoothing: antialiased;
+  font-family: {fuente} !important; -webkit-font-smoothing: antialiased; font-optical-sizing: auto;
+  font-feature-settings: "cv11", "ss01"; /* «a» y «1» más claras */
 }}
+html {{ font-size: 16.5px; }}
 .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea {{ font-weight: 400; }}
-/* Jerarquía con pesos de Anek Devanagari: títulos 800/700, subtítulos 600, pestañas 600-700, texto 400. */
-.stApp h1 {{ font-weight: 800 !important; letter-spacing: -0.01em; }}
-.stApp h2, .stApp h3 {{ font-weight: 700 !important; letter-spacing: -0.005em; }}
+/* Jerarquía: títulos 800/700, subtítulos 600, etiquetas y pestañas 600, texto 400 (Inter). */
+.stApp h1 {{ font-weight: 800 !important; letter-spacing: -0.02em; }}
+.stApp h2, .stApp h3 {{ font-weight: 700 !important; letter-spacing: -0.015em; }}
 .stApp h4, .stApp h5, .stApp h6 {{ font-weight: 600 !important; }}
-.stApp p, .stApp li {{ line-height: 1.6; font-size: 1.04rem; }}
-[data-testid="stMarkdownContainer"] h3 {{ font-size: 1.38rem; margin-top: .7rem; }}
-[data-testid="stMarkdownContainer"] h4 {{ font-size: 1.18rem; margin-top: .5rem; }}
-[data-testid="stMarkdownContainer"] h5 {{ font-size: 1.05rem; }}
+.stApp p, .stApp li {{ line-height: 1.6; font-size: 1rem; }}
+.stApp td, .stApp th, [data-testid="stDataFrame"] {{ font-size: .95rem; }}
+[data-testid="stMarkdownContainer"] h3 {{ font-size: 1.32rem; margin-top: .7rem; }}
+[data-testid="stMarkdownContainer"] h4 {{ font-size: 1.14rem; margin-top: .5rem; }}
+[data-testid="stMarkdownContainer"] h5 {{ font-size: 1.04rem; }}
 
 /* Base */
 .stApp, [data-testid="stAppViewContainer"] {{ color: var(--ink); background:
@@ -279,7 +284,7 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 [data-testid="stMarkdownContainer"] h2, [data-testid="stMarkdownContainer"] h3, [data-testid="stMarkdownContainer"] h4,
 [data-testid="stMarkdownContainer"] h5, [data-testid="stHeading"] *, [data-testid="stWidgetLabel"] p,
 [data-testid="stWidgetLabel"] label, .stRadio label p, .stCheckbox label p, [data-testid="stToggle"] p {{ color: var(--ink); }}
-[data-testid="stWidgetLabel"] p {{ font-weight: 600; font-size: .95rem; color: var(--ink-2) !important; }}
+[data-testid="stWidgetLabel"] p {{ font-weight: 600; font-size: .94rem; color: var(--ink-2) !important; }}
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: var(--muted) !important; font-size: .93rem; }}
 [data-testid="stMarkdownContainer"] a {{ color: var(--primary) !important; text-underline-offset: .15em; }}
 [data-testid="stMarkdownContainer"] code, [data-testid="stWidgetLabel"] code {{
@@ -443,7 +448,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
   background: transparent !important; border: none !important; border-bottom: 2px solid transparent !important;
   border-radius: 0 !important; padding: .55rem 0 !important; height: auto !important; margin-bottom: -1px;
 }}
-.stTabs [role="tab"] p {{ color: var(--muted); font-weight: 600; font-size: 1.08rem; }}
+.stTabs [role="tab"] p {{ color: var(--muted); font-weight: 600; font-size: 1.02rem; }}
 .stTabs [role="tab"]:hover p {{ color: var(--ink); }}
 .stTabs [role="tab"][aria-selected="true"] {{ border-bottom: 3px solid var(--primary) !important; }}
 .stTabs [role="tab"][aria-selected="true"] p {{ color: var(--ink) !important; font-weight: 700 !important; }}
@@ -453,7 +458,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .stTabs .stTabs [role="tablist"] {{ border-bottom: none; gap: .45rem; padding: .15rem 0 .35rem; }}
 .stTabs .stTabs [role="tab"] {{ border: 1px solid var(--border-fuerte) !important; border-radius: 999px !important;
   padding: .38rem 1rem !important; margin-bottom: 0; background: var(--campo) !important; }}
-.stTabs .stTabs [role="tab"] p {{ font-size: .98rem; font-weight: 600; }}
+.stTabs .stTabs [role="tab"] p {{ font-size: .94rem; font-weight: 600; }}
 .stTabs .stTabs [role="tab"][aria-selected="true"] {{ background: var(--primary) !important;
   border-color: var(--primary) !important; box-shadow: 0 6px 16px -10px var(--primary); }}
 .stTabs .stTabs [role="tab"][aria-selected="true"] p {{ color: var(--primary-ink) !important; font-weight: 700 !important; }}
@@ -517,8 +522,28 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 
 .sia-usuario {{ font-size: .95rem; line-height: 1.45; padding: .5rem .7rem; margin-bottom: .6rem; background: var(--surface-2);
   border: 1px solid var(--border); border-radius: var(--radio-chico); }}
-.sia-usuario b {{ display: block; color: var(--ink); }}
-.sia-usuario span {{ color: var(--muted); }}
+.sia-usuario b {{ display: block; color: var(--ink); font-size: 1.02rem; }}
+.sia-usuario > span {{ color: var(--muted); font-size: .9rem; }}
+.sia-contexto {{ display: grid; grid-template-columns: auto 1fr; gap: .3rem .6rem; align-items: center; margin: .55rem 0 0;
+  padding-top: .5rem; border-top: 1px solid var(--border); }}
+.sia-contexto dt {{ color: var(--muted); font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }}
+.sia-contexto dd {{ margin: 0; color: var(--ink); font-weight: 600; font-size: .95rem; min-width: 0; overflow-wrap: anywhere; }}
+.sia-contexto .sia-badge {{ font-size: .86rem; white-space: normal; }}
+.sia-servicios {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .7rem; margin: .2rem 0 .8rem; }}
+.sia-servicio {{ padding: .8rem .95rem; border-radius: var(--radio); background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--tono, var(--muted)); display: grid; gap: .2rem; }}
+.sia-servicio b {{ color: var(--ink); font-size: 1rem; }}
+.sia-servicio strong {{ color: var(--ink); font-size: 1.05rem; font-weight: 700; }}
+.sia-servicio span {{ color: var(--muted); font-size: .9rem; line-height: 1.4; }}
+.sia-servicio.verde {{ --tono: #2F7D4F; }} .sia-servicio.ambar {{ --tono: #A86A00; }} .sia-servicio.rojo {{ --tono: #B23B3B; }}
+
+/* Transiciones entre acceso y panel (ingresar / cerrar sesión): se ocultan los restos de la pantalla anterior
+   mientras se dibuja la nueva, así el recuadro no salta ni se estira. */
+.stApp:has(.st-key-sia_login) [data-testid="stMain"] [data-stale="true"],
+.stApp:has(.st-key-sia_cambio) [data-testid="stMain"] [data-stale="true"] {{ display: none !important; }}
+[data-stale="true"]:has(> .st-key-sia_login), [data-stale="true"].st-key-sia_login {{ display: none !important; }}
+.sia-login-nota {{ margin: 0 !important; padding: .45rem .7rem; border-radius: 10px; font-size: .9rem !important;
+  line-height: 1.4; color: var(--ink-2) !important; background: var(--primary-soft); border-left: 3px solid var(--primary); }}
 
 /* ---------- Acceso: tarjeta dividida (panel visual + formulario) ---------- */
 .stApp:has(.st-key-sia_login), .stApp:has(.st-key-sia_cambio) {{ background:
@@ -852,7 +877,7 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 }
 /* Ayudas fijas de Streamlit en inglés («Press Enter to submit form») y el bloque del traductor de la interfaz. */
-[data-testid="InputInstructions"], .st-key-sia_idioma, .st-key-sia_cookies { display: none !important; }
+[data-testid="InputInstructions"], .st-key-sia_idioma, .st-key-sia_cookies, .st-key-sia_celebracion { display: none !important; }
 /* Alerta de riesgo de regularidad (panel docente): roja cuando hay alumnos en riesgo. */
 .st-key-sia_alerta_riesgo button { background: #C62828 !important; border-color: #C62828 !important; color: #fff !important;
   box-shadow: 0 0 0 3px rgba(198, 40, 40, .22) !important; }
@@ -871,6 +896,8 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
   transition: width .2s linear; }
 .sia-qr-vivo .etiqueta { font-size: .85rem; opacity: .8; margin-top: .3rem; }
 /* Aviso de Google Drive no configurado: caja a todo el ancho, el texto se acomoda sin recortes. */
+.sia-correo { margin: 0; padding: .8rem 1rem; border-radius: 10px; background: var(--campo); color: var(--ink); border: 1px solid var(--border);
+  white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit !important; font-size: .95rem; line-height: 1.55; }
 .sia-aviso-drive { margin: .35rem 0 .2rem; padding: .7rem .9rem; border-radius: 12px; font-size: .9rem; line-height: 1.5;
   border: 1px solid var(--border, rgba(127, 127, 127, .3)); border-left: 4px solid #2a78d6;
   background: color-mix(in srgb, #2a78d6 8%, transparent); color: inherit; white-space: normal; overflow-wrap: anywhere; }
@@ -992,6 +1019,51 @@ def panel_login(items: list[tuple[str, str]]) -> None:
 def titulo_login(titulo: str, bajada: str) -> None:
     st.markdown(f'<div class="sia-login-titulo"><h3>{escape(titulo)}</h3><p>{escape(bajada)}</p></div>',
                 unsafe_allow_html=True)
+
+
+_CONFETI = """<script>
+(() => {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const doc = document, lienzo = doc.createElement('canvas');
+  lienzo.setAttribute('aria-hidden', 'true');
+  lienzo.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000';
+  doc.body.appendChild(lienzo);
+  const ctx = lienzo.getContext('2d'), dpr = window.devicePixelRatio || 1;
+  const ajustar = () => { lienzo.width = innerWidth * dpr; lienzo.height = innerHeight * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  ajustar();
+  const colores = __COLORES__;
+  const piezas = Array.from({ length: 150 }, (_, i) => ({
+    x: innerWidth * (i % 2 ? .18 : .82), y: innerHeight * .62,
+    vx: (Math.random() - .5) * 9 + (i % 2 ? 3.2 : -3.2), vy: -(Math.random() * 10 + 8),
+    t: Math.random() * 6 + 5, r: Math.random() * Math.PI, vr: (Math.random() - .5) * .3,
+    c: colores[i % colores.length], forma: i % 3 }));
+  const inicio = performance.now(), duracion = 2600;
+  const cuadro = (ahora) => {
+    const pasado = ahora - inicio;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, pasado - duracion * .65) / (duracion * .35));
+    for (const p of piezas) {
+      p.vy += .32; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+      if (p.forma === 0) { ctx.beginPath(); ctx.arc(0, 0, p.t / 2, 0, 7); ctx.fill(); }
+      else ctx.fillRect(-p.t / 2, -p.t / 4, p.t, p.t / (p.forma === 1 ? 2 : 1.2));
+      ctx.restore();
+    }
+    if (pasado < duracion) requestAnimationFrame(cuadro); else lienzo.remove();
+  };
+  requestAnimationFrame(cuadro);
+})();
+</script>"""
+
+
+def celebrar(mensaje: str) -> None:
+    """Bienvenida breve y no invasiva (alta o primer ingreso): confeti con los colores de la institución durante
+    menos de 3 segundos (se omite si la persona pidió reducir animaciones) y un aviso de bienvenida."""
+    t = tema()
+    colores = [t["primario"], t["secundario"], OLIVA, VERDE_AZULADO, "#F2C14E", "#E76F51"]
+    st.toast(mensaje, icon=":material/celebration:", duration="long")
+    with st.container(key="sia_celebracion"):
+        st.html(_CONFETI.replace("__COLORES__", json.dumps(colores)), unsafe_allow_javascript=True)
 
 
 def footer() -> None:
@@ -1211,16 +1283,16 @@ def estilo_plotly(fig, alto: int = 340, titulo: str | None = None):
         template="plotly_dark" if oscuro else "plotly_white",
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=alto,
         margin=dict(l=8, r=12, t=48 if fig.layout.title.text else 12, b=46 if leyenda else 8),
-        font=dict(family=FUENTE.replace("'", ""), size=13, color=secundaria),
+        font=dict(family=FUENTE.replace("'", ""), size=14, color=secundaria),
         title=dict(x=0, xanchor="left", y=0.97, yanchor="top", yref="container", font=dict(size=16, color=tinta)),
         legend=dict(orientation="h", yanchor="bottom", y=0, yref="container", xanchor="left", x=0, title_text="",
-                    font=dict(size=13, color=secundaria), bgcolor="rgba(0,0,0,0)"),
+                    font=dict(size=14, color=secundaria), bgcolor="rgba(0,0,0,0)"),
         hoverlabel=dict(bgcolor=SUPERFICIE_OSCURA if oscuro else "#ffffff", bordercolor=grilla,
                         font=dict(color=tinta, size=13, family=FUENTE.replace("'", ""))),
         colorway=series(), bargap=0.35, hovermode="closest", separators=",.",
     )
     ejes = dict(gridcolor=grilla, gridwidth=1, zeroline=False, linecolor=base, showline=True, ticks="",
-                tickfont=dict(color=apagada, size=12.5), title_font=dict(color=secundaria, size=13))
+                tickfont=dict(color=apagada, size=13.5), title_font=dict(color=secundaria, size=14))
     fig.update_xaxes(**ejes)
     fig.update_yaxes(**ejes)
     fig.update_traces(selector=dict(type="bar"), marker_line_width=0)

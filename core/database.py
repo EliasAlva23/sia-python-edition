@@ -18,13 +18,13 @@ from typing import Iterator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("SIA_DB_PATH", BASE_DIR / "database.db"))
-SCHEMA_VERSION = "8"
+SCHEMA_VERSION = "9"
 ROLES = ("estudiante", "docente", "preceptor", "directivo")
 
 TABLAS = (
     "config", "instituciones", "carreras", "usuarios", "membresias", "docente_carreras", "materias",
     "inscripciones", "clases", "asistencias", "justificativos", "sesiones", "intentos_login",
-    "materia_programas", "clase_reportes", "invitaciones", "preceptor_carreras", "asistencia_docente",
+    "materia_programas", "clase_reportes", "invitaciones", "preceptor_carreras", "asistencia_docente", "actividad",
 )
 
 # Definiciones de las tablas que cambiaron su CHECK (se reconstruyen en bases existentes).
@@ -223,6 +223,19 @@ CREATE TABLE IF NOT EXISTS invitaciones (
     usada_en       TEXT
 );
 
+-- Registro de actividad: inicios de sesión, altas, correos (enviados o simulados), envíos a Drive, respaldos…
+-- Sirve para auditar y para mostrar en la demostración todo lo que hace el sistema.
+CREATE TABLE IF NOT EXISTS actividad (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    institucion_id INTEGER REFERENCES instituciones(id) ON DELETE CASCADE,
+    usuario_id     INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    tipo           TEXT NOT NULL,
+    titulo         TEXT NOT NULL,
+    detalle        TEXT NOT NULL DEFAULT '',
+    estado         TEXT NOT NULL DEFAULT 'ok',
+    creado_en      TEXT NOT NULL
+);
+
 -- Reporte PDF generado al cerrar cada clase (para Preceptoría).
 CREATE TABLE IF NOT EXISTS clase_reportes (
     clase_id    INTEGER PRIMARY KEY REFERENCES clases(id) ON DELETE CASCADE,
@@ -244,6 +257,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_asistencia_docente
     ON asistencia_docente(institucion_id, docente_id, fecha, COALESCE(materia_id, 0));
 CREATE INDEX IF NOT EXISTS idx_sesiones_usuario ON sesiones(usuario_id);
 CREATE INDEX IF NOT EXISTS idx_invitaciones_usr ON invitaciones(usuario_id, institucion_id);
+CREATE INDEX IF NOT EXISTS idx_actividad_inst   ON actividad(institucion_id, creado_en);
 """
 
 # Columnas agregadas en versiones posteriores: se crean en bases existentes sin perder datos.
@@ -286,6 +300,9 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+CAMBIOS_SIN_RESPALDAR = threading.Event()
+
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     """Conexión transaccional: commit al salir, rollback ante excepción."""
@@ -293,6 +310,8 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     try:
         yield conn
         conn.commit()
+        if conn.total_changes:
+            CAMBIOS_SIN_RESPALDAR.set()  # core/respaldo.py sube una copia a Drive (si está configurado)
     except Exception:
         conn.rollback()
         raise
@@ -389,7 +408,8 @@ def init_db() -> None:
 
 
 _LOCK_ESQUEMA = threading.Lock()
-_TABLAS_CLAVE = ("instituciones", "membresias", "sesiones", "config", "preceptor_carreras", "asistencia_docente")
+_TABLAS_CLAVE = ("instituciones", "membresias", "sesiones", "config", "preceptor_carreras", "asistencia_docente",
+                 "actividad")
 
 
 def esquema_al_dia() -> bool:

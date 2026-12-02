@@ -20,6 +20,7 @@ from models.institucion import Institucion
 from models.materia import Materia
 from models.persona import Persona, RepositorioPersonas
 from views import graficos, personal
+from views.actividad import render_actividad
 from views.justificativos import bandeja, consulta, justificacion_manual
 from views.styles import (
     COLORES_CONDICION,
@@ -53,7 +54,7 @@ def render(preceptor: Persona) -> None:
          "ambar" if sin_activar else "neutro"),
         ("Justificativos pendientes", pendientes, "para revisar", "ambar" if pendientes else "neutro"),
     ])
-    tabs = st.tabs(["Registro", "Justificativos", "Clases de hoy", "Historial de asistencia"],
+    tabs = st.tabs(["Registro", "Justificativos", "Clases de hoy", "Historial de asistencia", "Actividad"],
                    key="pre_tabs", on_change="rerun", bind="query-params")
     with tabs[0]:
         opciones = ["Docentes", "Vincular alumno a materia"]
@@ -69,6 +70,8 @@ def render(preceptor: Persona) -> None:
         _clases_de_hoy(materias)
     with tabs[3]:
         _consultar_persona(institucion)
+    with tabs[4]:
+        render_actividad(preceptor, institucion.id, "pre")
 
 
 def _elegir_materia(materias: list[Materia], clave: str, institucion: Institucion) -> Materia | None:

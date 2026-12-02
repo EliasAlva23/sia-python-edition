@@ -16,7 +16,7 @@ from core.security import config_valor
 from core.tiempo import ahora
 
 NOMBRE_COOKIE = "sia_sesion"
-MINUTOS_INACTIVIDAD = int(config_valor("SIA_SESSION_MINUTES", "30") or 30)
+MINUTOS_INACTIVIDAD = int(config_valor("SIA_SESSION_MINUTES", "120") or 120)
 HORAS_MAXIMAS = 12
 
 

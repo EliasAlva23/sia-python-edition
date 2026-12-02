@@ -22,6 +22,7 @@ from models.institucion import (
 from models.persona import Persona, RepositorioPersonas
 from utils.qr import url_app
 from views import personal
+from views.actividad import render_actividad
 from views.config_institucion import form_identidad, form_umbrales, selector_colores
 from views.styles import (
     ESTADO,
@@ -49,13 +50,15 @@ def render(admin: Persona) -> None:
         ("Personas con cuenta", usuarios, "en todas las instituciones", "neutro"),
         ("Preceptoría", preceptoria, "personas asignadas", "neutro" if preceptoria else "ambar"),
     ])
-    tabs = st.tabs(["Instituciones", "Usuarios y roles", "Sistema"], key="sa_tabs", bind="query-params")
+    tabs = st.tabs(["Instituciones", "Usuarios y roles", "Sistema", "Actividad"], key="sa_tabs", bind="query-params")
     with tabs[0]:
         _instituciones()
     with tabs[1]:
         _usuarios(admin)
     with tabs[2]:
         _sistema()
+    with tabs[3]:
+        render_actividad(admin, None, "sa", es_admin=True)
 
 
 # ---------------------------------------------------------------- instituciones

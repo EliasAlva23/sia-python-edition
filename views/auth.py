@@ -1,5 +1,9 @@
-"""Acceso: login (sin registro público), invitaciones, selección de institución y de perfil, cambio obligatorio
-de contraseña y sesión persistente (sobrevive a F5)."""
+"""Acceso: login (sin registro público ni selector de institución), invitaciones, perfil inicial automático,
+cambio obligatorio de contraseña y sesión persistente (sobrevive a F5).
+
+La institución nunca se elige a mano: sale del enlace o QR (?i=, invitación, QR de clase) o, si no hay enlace,
+de las membresías de la cuenta. Quien tiene varios roles o varias instituciones entra con su último perfil usado
+(o el de mayor responsabilidad) y lo cambia desde la barra lateral."""
 from __future__ import annotations
 
 import json
@@ -10,7 +14,7 @@ import streamlit as st
 
 from core import sesiones
 from core import validaciones as val
-from models import cuentas, demo
+from models import actividad, cuentas, demo
 from models.asistencia import RegistroAsistencia
 from models.institucion import (
     NOMBRES_ROL,
@@ -38,6 +42,10 @@ MINUTOS_INACTIVIDAD = sesiones.MINUTOS_INACTIVIDAD
 MINUTOS_ENLACE = 10  # tiempo para ingresar (o crear el acceso) después de escanear el QR de una clase
 _CLAVES_PERSISTENTES = (CLAVE_TEMA, "accion_pendiente", "inst_login", "inst_fija")
 COOKIE_INSTITUCION = "sia_inst"
+COOKIE_PERFIL = "sia_perfil"  # último perfil usado («institucion_id:rol»): se retoma al volver a ingresar
+UN_ANIO = 365 * 24 * 3600
+# Perfil por defecto cuando no hay uno recordado: el de mayor responsabilidad.
+PRIORIDAD_ROL = {"superadmin": 0, "directivo": 1, "preceptor": 2, "docente": 3, "estudiante": 4}
 
 
 # ---------------------------------------------------------------- cookies (se escriben por JavaScript)
@@ -81,9 +89,16 @@ def iniciar_sesion(persona: Persona, institucion_id: int | None, rol: str, recor
     token = sesiones.crear(persona.id, institucion_id, rol)
     _abrir_contexto(persona.id, institucion_id, rol, token)
     _programar_cookie(sesiones.NOMBRE_COOKIE, token, sesiones.HORAS_MAXIMAS * 3600 if recordar else None)
-    if institucion_id:
-        inst = Institucion.obtener(institucion_id)
-        _programar_cookie(COOKIE_INSTITUCION, inst.slug, 365 * 24 * 3600)
+    _recordar_perfil(institucion_id, rol)
+    actividad.registrar("sesion", f"Ingreso como {NOMBRES_ROL.get(rol, rol)}", institucion_id=institucion_id,
+                        usuario_id=persona.id)
+
+
+def _recordar_perfil(institucion_id: int | None, rol: str) -> None:
+    _programar_cookie(COOKIE_PERFIL, f"{institucion_id or 0}:{rol}", UN_ANIO)
+    inst = Institucion.obtener(institucion_id) if institucion_id else None
+    if inst:
+        _programar_cookie(COOKIE_INSTITUCION, inst.slug, UN_ANIO)
 
 
 def cambiar_perfil(institucion_id: int | None, rol: str) -> None:
@@ -97,6 +112,21 @@ def cambiar_perfil(institucion_id: int | None, rol: str) -> None:
     if pendientes:
         st.session_state["_cookies_pendientes"] = pendientes
     _abrir_contexto(usuario_id, institucion_id, rol, token)
+    _recordar_perfil(institucion_id, rol)
+
+
+def perfil_inicial(perfiles: list[tuple[Institucion | None, str]], institucion: Institucion | None
+                   ) -> tuple[Institucion | None, str]:
+    """Perfil con el que se entra sin preguntar: el de la institución del enlace, el último usado o, si no, el de
+    mayor responsabilidad (Rectoría antes que Preceptoría, Docente antes que Estudiante)."""
+    if institucion is not None:
+        en_esta = [(i, r) for i, r in perfiles if i and i.id == institucion.id]
+        perfiles = en_esta or perfiles
+    recordado = _cookie(COOKIE_PERFIL) or ""
+    for inst, rol in perfiles:
+        if f"{inst.id if inst else 0}:{rol}" == recordado:
+            return inst, rol
+    return min(perfiles, key=lambda p: (PRIORIDAD_ROL.get(p[1], 9), p[0].nombre if p[0] else ""))
 
 
 def cerrar_sesion(motivo: str | None = None) -> None:
@@ -216,15 +246,11 @@ def render_acceso() -> None:
             ])
         with formulario, st.container(key="sia_login_form"):
             selector_tema("login")
-            if mensaje:
-                st.warning(mensaje)
-            if not (st.session_state.get("inst_fija") and institucion):
-                institucion = _selector_institucion(institucion)
             pendiente = _accion_pendiente_vigente()
-            if st.session_state.get("_login_perfiles"):
-                _elegir_perfil()
-                return
             titulo_login("Iniciar sesión", "Ingresá con tu DNI (o tu correo) y tu contraseña.")
+            if mensaje:
+                # Nota compacta (no una caja grande): el recuadro del acceso mantiene siempre el mismo tamaño.
+                st.markdown(f'<p class="sia-login-nota" role="status">{escape(mensaje)}</p>', unsafe_allow_html=True)
             if pendiente:
                 accion = "registrar tu presente" if pendiente["tipo"] == "asistencia" else "inscribirte en la materia"
                 aviso(f"<b>{escape(pendiente['descripcion'])}</b><br>Ingresá y vamos a {accion} automáticamente.")
@@ -237,14 +263,6 @@ def render_acceso() -> None:
             )
             if pendiente:
                 _registro_desde_clase(pendiente)
-            if st.session_state.get("inst_fija") and len(Institucion.todas()) > 1:
-                if st.button("¿No es tu institución? Elegir otra", type="tertiary", key="btn_otra_institucion"):
-                    st.session_state.pop("inst_fija", None)
-                    st.session_state.pop("inst_login", None)
-                    if "i" in st.query_params:
-                        del st.query_params["i"]
-                    _programar_cookie(COOKIE_INSTITUCION, None, 0)
-                    st.rerun()
 
 
 def _accion_pendiente_vigente() -> dict | None:
@@ -261,21 +279,6 @@ def _accion_pendiente_vigente() -> dict | None:
         st.warning("El QR que escaneaste venció. Volvé a escanearlo desde el aula.")
         return None
     return pendiente
-
-
-def _selector_institucion(actual: Institucion | None) -> Institucion | None:
-    activas = [i for i in Institucion.todas() if i.slug != demo.SLUG or (actual and actual.id == i.id)]
-    if len(activas) <= 1:
-        return actual or (activas[0] if activas else None)
-    por_id = {i.id: i for i in activas}
-    indice = list(por_id).index(actual.id) if actual and actual.id in por_id else None
-    elegida = st.selectbox("Institución", list(por_id), index=indice, format_func=lambda i: por_id[i].nombre,
-                           placeholder="Elegí tu institución", key="selector_institucion_login")
-    if elegida and elegida != st.session_state.get("inst_login"):
-        st.session_state["inst_login"] = elegida
-        _programar_cookie(COOKIE_INSTITUCION, por_id[elegida].slug, 365 * 24 * 3600)
-        st.rerun()
-    return por_id.get(elegida)
 
 
 def _form_login(institucion: Institucion | None) -> None:
@@ -303,42 +306,23 @@ def _form_login(institucion: Institucion | None) -> None:
         st.error(mensaje)
         return
     perfiles = perfiles_disponibles(persona)
-    if institucion and not any(i and i.id == institucion.id for i, _ in perfiles):
+    fija = institucion if st.session_state.get("inst_fija") else None  # solo cuenta si llegó por enlace o QR
+    if fija and not any(i and i.id == fija.id for i, _ in perfiles):
         # Un estudiante de otra institución puede vincularse; el personal lo asigna Preceptoría o Dirección.
         es_estudiante = any(r == "estudiante" for _, r in perfiles) or persona.rol == "estudiante"
-        if es_estudiante and not demo.es_cuenta_demo(persona.dni) and institucion.slug != demo.SLUG:
-            asignar_rol(persona.id, institucion.id, "estudiante")
+        if es_estudiante and not demo.es_cuenta_demo(persona.dni) and fija.slug != demo.SLUG:
+            asignar_rol(persona.id, fija.id, "estudiante")
             perfiles = perfiles_disponibles(persona)
     if not perfiles:
         st.error("Tu cuenta no tiene acceso a ninguna institución activa. Consultá con Preceptoría o Dirección.")
         return
-    st.session_state["_recordar"] = recordar
-    en_esta = [(i, r) for i, r in perfiles if institucion and i and i.id == institucion.id]
-    candidatos = en_esta or perfiles
-    if len(candidatos) == 1:
-        inst, rol = candidatos[0]
-        iniciar_sesion(persona, inst.id if inst else None, rol, recordar)
-        st.rerun()
-    st.session_state["_login_perfiles"] = {"usuario_id": persona.id,
-                                          "perfiles": [((i.id if i else None), r) for i, r in perfiles]}
+    inst, rol = perfil_inicial(perfiles, fija or institucion)
+    iniciar_sesion(persona, inst.id if inst else None, rol, recordar)
+    if len(perfiles) > 1:
+        st.session_state["_aviso_perfiles"] = (
+            f"Entraste como {etiqueta_perfil(inst.id if inst else None, rol)}. Tenés {len(perfiles)} perfiles: "
+            "cambialos desde «Rol» o «Institución» en la barra lateral.")
     st.rerun()
-
-
-def _elegir_perfil() -> None:
-    datos = st.session_state["_login_perfiles"]
-    persona = RepositorioPersonas.obtener(datos["usuario_id"])
-    opciones = [tuple(p) for p in datos["perfiles"]]
-    st.markdown(f"### Hola, {escape(persona.nombre)}")
-    st.caption("Tu cuenta tiene más de un perfil. Elegí con cuál querés ingresar; después podés cambiarlo desde la barra lateral.")
-    elegido = st.radio("Ingresar como", opciones, format_func=lambda p: etiqueta_perfil(*p), key="perfil_login")
-    c1, c2 = st.columns(2)
-    if c1.button("Continuar", type="primary", width="stretch"):
-        st.session_state.pop("_login_perfiles", None)
-        iniciar_sesion(persona, elegido[0], elegido[1], st.session_state.pop("_recordar", True))
-        st.rerun()
-    if c2.button("Volver", width="stretch"):
-        st.session_state.pop("_login_perfiles", None)
-        st.rerun()
 
 
 def etiqueta_perfil(institucion_id: int | None, rol: str) -> str:
@@ -401,6 +385,9 @@ def _registro_desde_clase(pendiente: dict) -> None:
         mostrar_errores([texto])
         return
     iniciar_sesion(estudiante, institucion.id, "estudiante")
+    actividad.registrar("alta", f"Alta de estudiante desde el QR de una clase: {estudiante.nombre_completo}",
+                        institucion_id=institucion.id, usuario_id=estudiante.id)
+    st.session_state["_celebrar"] = f"¡Bienvenido/a a {institucion.nombre_corto}, {estudiante.nombre}!"
     st.rerun()
 
 
@@ -457,7 +444,7 @@ def render_cambio_obligatorio(persona: Persona) -> None:
             else:
                 RepositorioPersonas.guardar_password(persona, nueva)
                 sesiones.cerrar_todas(persona.id, excepto=st.session_state.get("sesion_token"))
-                st.toast("Contraseña guardada. ¡Bienvenido/a!")
+                st.session_state["_celebrar"] = f"¡Bienvenido/a a SIA, {persona.nombre}! Tu contraseña quedó guardada."
                 st.rerun()
         if st.button("Salir sin cambiarla", key="btn_salir_cambio"):
             cerrar_sesion()

@@ -20,6 +20,7 @@ from models.materia import Materia
 from models.persona import Persona
 from models.predictor_ia import PredictorRiesgoIA
 from views import graficos, personal
+from views.actividad import render_actividad
 from views.config_institucion import form_umbrales
 from views.exportar import exportaciones
 from views.formulario_materia import (
@@ -40,7 +41,7 @@ ESTADOS_DOCENTE = {"presente": "Presentes", "tarde": "Tardes", "ausente": "Ausen
 def render(directivo: Persona) -> None:
     inst = Institucion.obtener(st.session_state["institucion_id"])
     encabezado("Panel de Rectoría · Dirección", "Carreras, docencia y políticas académicas de la institución")
-    tabs = st.tabs(["Resumen institucional", "Carreras y materias", "Personal", "Políticas académicas"],
+    tabs = st.tabs(["Resumen institucional", "Carreras y materias", "Personal", "Políticas académicas", "Actividad"],
                    key="dir_tabs", on_change="rerun", bind="query-params")
     with tabs[0]:
         _resumen(inst)
@@ -54,6 +55,8 @@ def render(directivo: Persona) -> None:
                    "**promociona** y desde qué minuto un presente cuenta como **llegada tarde**. "
                    "El nombre, los colores y el logo los configura la Administración general.")
         form_umbrales(inst, "dir")
+    with tabs[4]:
+        render_actividad(directivo, inst.id, "dir")
 
 
 # ---------------------------------------------------------------- período

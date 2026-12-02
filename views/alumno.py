@@ -64,17 +64,19 @@ def render(estudiante: Estudiante) -> None:
     if opcion("justificativos_alumnos"):
         nombres.insert(3, "Justificativos")
     tabs = dict(zip(nombres, st.tabs(nombres, key="alu_tabs", on_change="rerun", bind="query-params"), strict=True))
-    with tabs["Dar presente"]:
-        _tab_presente(estudiante, materias)
-    with tabs["Unirme a una materia"]:
-        _tab_unirme(estudiante, materias)
-    with tabs["Mi historial"]:
-        _tab_historial(materias, df, estudiante)
-    if "Justificativos" in tabs:
-        with tabs["Justificativos"]:
-            formulario_personal(_institucion_id(), estudiante.id, materias, "estudiante")
-    with tabs["Mi credencial"]:
-        _tab_credencial(estudiante)
+    # Solo se dibuja la pestaña abierta: así nunca hay dos lectores QR pidiendo la cámara a la vez (en muchos
+    # celulares la segunda solicitud falla con «cámara en uso») y la página carga más rápido.
+    contenido = {
+        "Dar presente": lambda: _tab_presente(estudiante, materias),
+        "Unirme a una materia": lambda: _tab_unirme(estudiante, materias),
+        "Mi historial": lambda: _tab_historial(materias, df, estudiante),
+        "Justificativos": lambda: formulario_personal(_institucion_id(), estudiante.id, materias, "estudiante"),
+        "Mi credencial": lambda: _tab_credencial(estudiante),
+    }
+    for nombre, tab in tabs.items():
+        if getattr(tab, "open", True):
+            with tab:
+                contenido[nombre]()
 
 
 # ---------------------------------------------------------------- lógica de códigos
@@ -152,11 +154,22 @@ def _mostrar_resultado_guardado() -> None:
         st.error(resultado.mensaje)
 
 
+_CAMARA_ACTIVA = "_camara_activa"  # un solo lector encendido a la vez («presente» o «unirme»)
+
+
 def _escaner(clave: str, estudiante: Estudiante, aviso: str) -> None:
     """Cámara bajo demanda: escaneo en vivo con selector de cámara; foto como alternativa."""
-    if not st.toggle("Activar cámara", key=f"activar_{clave}"):
-        st.caption("Activá la cámara y apuntá al QR: se lee solo, sin sacar foto.")
+    if st.session_state.get(_CAMARA_ACTIVA) != clave:
+        st.caption("Tocá el botón, permití el uso de la cámara si el navegador lo pregunta y apuntá al QR: "
+                   "se lee solo, sin sacar foto.")
+        if st.button("Activar cámara", key=f"activar_{clave}", type="primary", icon=":material/photo_camera:",
+                     width="stretch"):
+            st.session_state[_CAMARA_ACTIVA] = clave
+            st.rerun()
         return
+    if st.button("Apagar cámara", key=f"apagar_{clave}", icon=":material/videocam_off:"):
+        st.session_state.pop(_CAMARA_ACTIVA, None)
+        st.rerun()
     aviso_camara(aviso)
     texto = escaner_qr(f"alumno_{clave}", perfil="alumno")
     if texto:

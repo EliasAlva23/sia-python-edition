@@ -100,3 +100,46 @@ def subir_archivo(nombre: str, contenido: bytes, mime: str | None = None) -> Res
     elif respuesta.status_code == 404:
         detalle = "no se encontró la carpeta (revisá SIA_DRIVE_FOLDER_ID y que esté compartida con la app)"
     return ResultadoDrive(False, f"Google Drive rechazó el archivo ({respuesta.status_code}): {detalle}")
+
+
+# ---------------------------------------------------------------- archivos propios de la app (respaldo de la base)
+_API = "https://www.googleapis.com/drive/v3/files"
+_API_SUBIDA = "https://www.googleapis.com/upload/drive/v3/files"
+
+
+def _sesion():
+    from google.auth.transport.requests import AuthorizedSession
+
+    return AuthorizedSession(_credenciales())
+
+
+def buscar_archivo(nombre: str) -> dict | None:
+    """Archivo creado por la app con ese nombre en la carpeta configurada (el más reciente), o None."""
+    carpeta = config_valor("SIA_DRIVE_FOLDER_ID")
+    consulta = f"name = '{nombre}' and '{carpeta}' in parents and trashed = false"
+    respuesta = _sesion().get(_API, params={
+        "q": consulta, "fields": "files(id,name,modifiedTime,size)", "orderBy": "modifiedTime desc",
+        "supportsAllDrives": "true", "includeItemsFromAllDrives": "true", "pageSize": "1"}, timeout=30)
+    respuesta.raise_for_status()
+    archivos = respuesta.json().get("files", [])
+    return archivos[0] if archivos else None
+
+
+def descargar_archivo(archivo_id: str) -> bytes:
+    respuesta = _sesion().get(f"{_API}/{archivo_id}", params={"alt": "media", "supportsAllDrives": "true"}, timeout=120)
+    respuesta.raise_for_status()
+    return respuesta.content
+
+
+def guardar_archivo(nombre: str, contenido: bytes, archivo_id: str | None = None,
+                    mime: str = "application/octet-stream") -> str:
+    """Crea el archivo (si no hay id) o reemplaza su contenido. Devuelve el id."""
+    sesion = _sesion()
+    if archivo_id:
+        respuesta = sesion.patch(f"{_API_SUBIDA}/{archivo_id}", params={"uploadType": "media", "supportsAllDrives": "true"},
+                                 data=contenido, headers={"Content-Type": mime}, timeout=180)
+    else:
+        cuerpo, tipo = _cuerpo_multipart(nombre, contenido, mime, config_valor("SIA_DRIVE_FOLDER_ID"))
+        respuesta = sesion.post(_URL_SUBIDA, data=cuerpo, headers={"Content-Type": tipo}, timeout=180)
+    respuesta.raise_for_status()
+    return respuesta.json()["id"]
