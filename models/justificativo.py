@@ -54,15 +54,6 @@ def _crear(conn, persona_id, institucion_id, materia_id, desde, hasta, motivo, c
     if rol == "docente":
         if not pertenece(conn, institucion_id, persona_id, materia_id):
             raise ValueError("Elegí una materia del docente en esta institución.")
-        repetido = conn.execute(
-            """SELECT 1 FROM justificativos
-               WHERE institucion_id = ? AND estudiante_id = ? AND rol = 'docente'
-                 AND fecha_desde <= ? AND fecha_hasta >= ?
-                 AND (materia_id IS NULL OR ? IS NULL OR materia_id = ?)""",
-            (institucion_id, persona_id, hasta.isoformat(), desde.isoformat(), materia_id, materia_id),
-        ).fetchone()
-        if repetido:
-            raise ValueError("Ya hay un justificativo para ese período y materia.")
     elif rol == "estudiante":
         miembro = conn.execute(
             "SELECT 1 FROM membresias WHERE usuario_id = ? AND institucion_id = ? AND rol = 'estudiante'",
@@ -77,6 +68,15 @@ def _crear(conn, persona_id, institucion_id, materia_id, desde, hasta, motivo, c
             raise ValueError("Elegí un alumno inscripto en la institución y en la materia indicada.")
     else:
         raise ValueError("Rol de justificativo inválido.")
+    repetido = conn.execute(
+        """SELECT 1 FROM justificativos
+           WHERE institucion_id = ? AND estudiante_id = ? AND rol = ?
+             AND fecha_desde <= ? AND fecha_hasta >= ?
+             AND (materia_id IS NULL OR ? IS NULL OR materia_id = ?)""",
+        (institucion_id, persona_id, rol, hasta.isoformat(), desde.isoformat(), materia_id, materia_id),
+    ).fetchone()
+    if repetido:
+        raise ValueError("Ya hay un justificativo para ese período y materia.")
     cur = conn.execute(
         """INSERT INTO justificativos (estudiante_id, institucion_id, materia_id, fecha_desde, fecha_hasta, motivo,
                archivo, archivo_nombre, archivo_mime, creado_por, creado_en, rol)
@@ -132,30 +132,58 @@ def _aplicar(conn: sqlite3.Connection, fila: sqlite3.Row, resuelto_por: int) -> 
 def resolver(justificativo_id: int, aprobar: bool, resuelto_por: int, observacion: str = "", *,
              docente_id: int | None = None) -> int:
     """Aprueba o rechaza; devuelve cuántos registros de asistencia quedaron justificados."""
+    accion = "aprobar" if aprobar else "rechazar"
+    return revisar_lote([justificativo_id], accion, resuelto_por, observacion, docente_id=docente_id)[1]
+
+
+def revisar_lote(ids: list[int], accion: str, revisor: int, observacion: str = "", *,
+                 docente_id: int | None = None, institucion_id: int | None = None) -> tuple[int, int]:
+    """Registra la lectura o resuelve el lote en una transacción. Devuelve (solicitudes, asistencias)."""
+    if accion not in {"visto", "aprobar", "rechazar"}:
+        raise ValueError("Acción de revisión inválida.")
+    solicitudes = registros = 0
     with get_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        fila = conn.execute("SELECT * FROM justificativos WHERE id = ?", (justificativo_id,)).fetchone()
-        if fila is None or fila["estado"] != "pendiente":
-            return 0
-        roles = {r["rol"] for r in conn.execute(
-            "SELECT rol FROM membresias WHERE usuario_id = ? AND institucion_id = ?",
-            (resuelto_por, fila["institucion_id"]),
-        )}
-        if "preceptor" in roles and docente_id is None and (
-            fila["rol"] != "docente" or fila["estudiante_id"] != resuelto_por
-        ):
-            return _resolver(conn, fila, aprobar, resuelto_por, observacion)
-        if (fila["rol"] == "estudiante" and fila["materia_id"] and "docente" in roles
-                and pertenece(conn, fila["institucion_id"], resuelto_por, fila["materia_id"])):
-            return _resolver(conn, fila, aprobar, resuelto_por, observacion)
-        raise ValueError("Este justificativo debe resolverlo Preceptoría o el docente a cargo de la materia.")
+        for identificador in dict.fromkeys(ids):
+            fila = conn.execute("SELECT * FROM justificativos WHERE id = ?", (identificador,)).fetchone()
+            if fila is None or fila["estado"] != "pendiente":
+                continue
+            if (institucion_id is not None and fila["institucion_id"] != institucion_id) or not _puede_revisar(
+                conn, fila, revisor, docente_id
+            ):
+                raise ValueError("Este justificativo debe resolverlo Preceptoría o el docente a cargo de la materia.")
+            if accion == "visto":
+                cur = conn.execute(
+                    "UPDATE justificativos SET visto_por = ?, visto_en = ? WHERE id = ? AND visto_en IS NULL",
+                    (revisor, ahora_iso(), identificador),
+                )
+                solicitudes += cur.rowcount
+            else:
+                registros += _resolver(conn, fila, accion == "aprobar", revisor, observacion)
+                solicitudes += 1
+    return solicitudes, registros
+
+
+def _puede_revisar(conn, fila, revisor: int, docente_id: int | None) -> bool:
+    if fila["estudiante_id"] == revisor:
+        return False
+    roles = {r["rol"] for r in conn.execute(
+        "SELECT rol FROM membresias WHERE usuario_id = ? AND institucion_id = ?", (revisor, fila["institucion_id"]),
+    )}
+    if docente_id is None and "preceptor" in roles:
+        return True
+    return (fila["rol"] == "estudiante" and fila["materia_id"] is not None and "docente" in roles
+            and pertenece(conn, fila["institucion_id"], revisor, fila["materia_id"]))
 
 
 def _resolver(conn, fila, aprobar, resuelto_por, observacion) -> int:
+    momento = ahora_iso()
     conn.execute(
-        """UPDATE justificativos SET estado = ?, observacion = ?, resuelto_por = ?, resuelto_en = ?
+        """UPDATE justificativos SET estado = ?, observacion = ?, resuelto_por = ?, resuelto_en = ?,
+               visto_por = COALESCE(visto_por, ?), visto_en = COALESCE(visto_en, ?)
            WHERE id = ?""",
-        ("aprobado" if aprobar else "rechazado", limpiar(observacion, 300), resuelto_por, ahora_iso(), fila["id"]),
+        ("aprobado" if aprobar else "rechazado", limpiar(observacion, 300), resuelto_por, momento,
+         resuelto_por, momento, fila["id"]),
     )
     return _aplicar(conn, fila, resuelto_por) if aprobar else 0
 
@@ -168,8 +196,8 @@ def justificar_masivo(institucion_id: int, estudiante_ids: list[int], materia_id
     elegidos += [("docente", i) for i in dict.fromkeys(docente_ids or [])]
     if not elegidos:
         raise ValueError("Elegí al menos un alumno o docente.")
-    if resuelto_por in (docente_ids or []):
-        raise ValueError("Tu justificativo docente debe revisarlo otro preceptor.")
+    if any(persona_id == resuelto_por for _, persona_id in elegidos):
+        raise ValueError("Tu propio justificativo debe revisarlo otra persona.")
     if errores := _validar(fecha_desde, fecha_hasta, motivo):
         raise ValueError("\n".join(errores))
     registros = 0
@@ -220,7 +248,7 @@ def listar(institucion_id: int, estado: str | None = None, estudiante_id: int | 
             f"""SELECT j.id, j.estudiante_id, j.rol, u.apellido || ', ' || u.nombre AS alumno, u.dni,
                        COALESCE(m.nombre, CASE j.rol WHEN 'docente' THEN 'General' ELSE 'Todas sus materias' END)
                            AS materia, j.materia_id, j.fecha_desde, j.fecha_hasta,
-                       j.motivo, j.estado, j.observacion, j.archivo_nombre, j.creado_en, j.resuelto_en,
+                       j.motivo, j.estado, j.observacion, j.archivo_nombre, j.creado_en, j.resuelto_en, j.visto_en,
                        (j.archivo IS NOT NULL) AS tiene_archivo
                 FROM justificativos j JOIN usuarios u ON u.id = j.estudiante_id
                 LEFT JOIN materias m ON m.id = j.materia_id
@@ -229,7 +257,7 @@ def listar(institucion_id: int, estado: str | None = None, estudiante_id: int | 
         ).fetchall()
     return pd.DataFrame([dict(f) for f in filas], columns=[
         "id", "estudiante_id", "rol", "alumno", "dni", "materia", "materia_id", "fecha_desde", "fecha_hasta", "motivo",
-        "estado", "observacion", "archivo_nombre", "creado_en", "resuelto_en", "tiene_archivo"])
+        "estado", "observacion", "archivo_nombre", "creado_en", "resuelto_en", "visto_en", "tiene_archivo"])
 
 
 def archivo(justificativo_id: int) -> tuple[str, bytes, str] | None:

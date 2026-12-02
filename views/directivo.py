@@ -6,8 +6,9 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from core.database import get_connection
+from core.reportes import clave_alfabetica
 from core.tiempo import hoy
+from models.asistencia_docente import plantel_historico
 from models.institucion import (
     NOMBRES_ROL,
     ROLES_PERSONAL,
@@ -54,32 +55,46 @@ def render(directivo: Persona) -> None:
 
 
 # ---------------------------------------------------------------- datos institucionales
-def _docentes(ids: list[int]) -> dict[int, str]:
-    if not ids:
-        return {}
-    marcas = ",".join("?" * len(ids))
-    with get_connection() as conn:
-        filas = conn.execute(f"SELECT id, apellido || ', ' || nombre AS n FROM usuarios WHERE id IN ({marcas})", ids).fetchall()
-    return {f["id"]: f["n"] for f in filas}
+def _filtros_resumen(inst: Institucion, df: pd.DataFrame, materias: dict[int, Materia]) -> pd.DataFrame:
+    carreras = {0: "Sin carrera", **{int(r.id): r.nombre for r in inst.carreras(solo_activas=False).itertuples()}}
+    docentes = personal.opciones_personas(plantel_historico(inst.id))
+    filtro1, filtro2, filtro3 = st.columns(3)
+    df = df.assign(carrera_id=df["materia_id"].map(lambda i: materias[i].carrera_id or 0),
+                   docente_id=df["materia_id"].map(lambda i: materias[i].docente_id))
+    carrera = _filtro_resumen(filtro1, "Carrera", "dir_res_carrera", carreras, df["carrera_id"])
+    if carrera is not None:
+        df = df[df["carrera_id"] == carrera]
+    docente = _filtro_resumen(filtro2, "Docente", "dir_res_docente", docentes, df["docente_id"])
+    if docente is not None:
+        df = df[df["docente_id"] == docente]
+    estudiantes = {int(f.estudiante_id): f"{f.alumno} · DNI {f.dni}"
+                   for f in df.drop_duplicates("estudiante_id").itertuples()}
+    alumno = _filtro_resumen(filtro3, "Alumno/a", "dir_res_alumno", estudiantes, df["estudiante_id"])
+    if alumno is not None:
+        df = df[df["estudiante_id"] == alumno]
+    return df.assign(carrera=df["carrera_id"].map(carreras), docente=df["docente_id"].map(docentes),
+                     alumno_dni=df["alumno"] + " · DNI " + df["dni"])
 
 
-def _datos(inst: Institucion, desde: date, hasta: date) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Registros (alumno x clase) y resumen por alumno-materia con condición y riesgo."""
-    materias = Materia.de_institucion(inst.id, incluir_archivadas=True)
-    df = Materia.registros_df([m.id for m in materias])
-    df = df[df["fecha"].between(desde.isoformat(), hasta.isoformat())]
-    if df.empty:
-        return df, pd.DataFrame()
-    meta = {m.id: m for m in materias}
-    carreras = {int(r.id): r.nombre for r in inst.carreras(solo_activas=False).itertuples()}
-    docentes = _docentes(sorted({m.docente_id for m in materias}))
-    df = df.assign(carrera=df["materia_id"].map(lambda i: carreras.get(meta[i].carrera_id, "Sin carrera")),
-                   docente=df["materia_id"].map(lambda i: docentes.get(meta[i].docente_id, "")))
-    prediccion = PredictorRiesgoIA(umbral=inst.umbral_regular).predecir(df)
-    prediccion["materia_id"] = prediccion["clave"].str.split("-").str[0].astype(int)
-    prediccion["condicion"] = [meta[m].condicion(p) for m, p in zip(prediccion["materia_id"], prediccion["pct_asistencia"], strict=True)]
-    prediccion["carrera"] = prediccion["materia_id"].map(lambda i: carreras.get(meta[i].carrera_id, "Sin carrera"))
-    return df, prediccion
+def _filtro_resumen(columna, etiqueta: str, clave: str, nombres: dict[int, str], disponibles) -> int | None:
+    opciones = sorted(disponibles.unique(), key=lambda i: clave_alfabetica(nombres[i]))
+    if st.session_state.get(clave) not in opciones:
+        st.session_state[clave] = None
+    return columna.selectbox(etiqueta, [None, *opciones], format_func=lambda i: nombres.get(i, "Todos"),
+                             key=clave, disabled=not opciones)
+
+
+def _resumen_cursadas(df: pd.DataFrame, materias: dict[int, Materia]) -> pd.DataFrame:
+    """Calcula la condición y el riesgo por alumno y materia con sus propios umbrales."""
+    resultados = []
+    for materia_id, grupo in df.groupby("materia_id"):
+        materia = materias[materia_id]
+        prediccion = PredictorRiesgoIA(umbral=materia.umbral).predecir(grupo)
+        condicion = prediccion["pct_asistencia"].map(materia.condicion)
+        resultados.append(prediccion.assign(materia_id=materia_id, condicion=condicion,
+                                            carrera=grupo["carrera"].iloc[0], docente=grupo["docente"].iloc[0],
+                                            alumno_dni=prediccion["alumno"] + " · DNI " + prediccion["dni"]))
+    return pd.concat(resultados, ignore_index=True)
 
 
 # ---------------------------------------------------------------- resumen ejecutivo
@@ -97,37 +112,47 @@ def _resumen(inst: Institucion) -> None:
     else:
         desde, hasta = date(referencia.year, 1, 1), date(referencia.year, 12, 31)
     st.caption(f"Del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y}")
-    df, alumnos = _datos(inst, desde, hasta)
-    activas = len(Materia.de_institucion(inst.id))
-    personas = inst.personas()
+    materias = {m.id: m for m in Materia.de_institucion(inst.id, incluir_archivadas=True)}
+    df = Materia.registros_df(list(materias), periodo=(desde, hasta))
+    df = _filtros_resumen(inst, df, materias)
     if df.empty:
-        kpi_grid([("Materias activas", activas, "", "neutro"),
-                  ("Docentes", int((personas["rol"] == "docente").sum()), "", "neutro"),
-                  ("Estudiantes", int((personas["rol"] == "estudiante").sum()), "", "neutro")])
-        st.info("Todavía no hay clases registradas en el período elegido.")
+        st.info("No hay registros de asistencia para los filtros y el período elegidos.")
         return
+    alumnos = _resumen_cursadas(df, materias)
     promedio = 100 * df["presente"].mean()
-    total = len(alumnos)
-    cond = alumnos["condicion"].value_counts()
-    riesgo = int((alumnos["nivel"] == "ALTO").sum())
+    total = df["estudiante_id"].nunique()
+    cond = alumnos.groupby("condicion")["estudiante_id"].nunique()
+    riesgo = alumnos.loc[alumnos["nivel"] == "ALTO", "estudiante_id"].nunique()
+    base = f"de {total} {'alumno' if total == 1 else 'alumnos'}"
+    cursadas = f"{len(alumnos)} {'cursada' if len(alumnos) == 1 else 'cursadas'}"
     kpi_grid([
         ("Asistencia promedio", f"{promedio:.1f}%", f"{df['clase_id'].nunique()} clases dictadas",
          tono_porcentaje(promedio, inst.umbral_regular)),
-        ("Promocionan", f"{100 * cond.get('Promociona', 0) / total:.0f}%", f"{cond.get('Promociona', 0)} de {total} cursadas", "verde"),
-        ("Regulares", f"{100 * cond.get('Regular', 0) / total:.0f}%", f"umbral {inst.umbral_regular:.0f}%", "neutro"),
-        ("Libres", f"{100 * cond.get('Libre', 0) / total:.0f}%", f"{cond.get('Libre', 0)} cursadas", "rojo" if cond.get("Libre", 0) else "neutro"),
-        ("En riesgo alto", riesgo, f"de {total} cursadas", "rojo" if riesgo else "verde", 100 * riesgo / total),
-        ("Materias activas", activas, f"{df['estudiante_id'].nunique()} estudiantes con clases", "neutro"),
+        ("Promocionan", int(cond.get("Promociona", 0)), base, "verde", 100 * cond.get("Promociona", 0) / total),
+        ("Regulares", int(cond.get("Regular", 0)), base, "neutro", 100 * cond.get("Regular", 0) / total),
+        ("Libres", int(cond.get("Libre", 0)), base, "rojo", 100 * cond.get("Libre", 0) / total),
+        ("En riesgo alto", riesgo, base, "rojo" if riesgo else "verde", 100 * riesgo / total),
+        ("Materias con clases", df["materia_id"].nunique(), cursadas, "neutro"),
     ])
+    st.caption("Cada tarjeta cuenta alumnos únicos. Un alumno puede aparecer en varias condiciones según sus materias.")
 
+    desglose = {"Carreras": "carrera", "Docentes": "docente", "Alumnos": "alumno_dni"}
+    elegido = st.radio("Desglosar por", list(desglose), horizontal=True, key="dir_res_desglose")
+    grupo = desglose[elegido]
+    asistencia = df.groupby(grupo)["presente"].mean().mul(100).reset_index(name="asistencia")
+    # Mantiene visibles ambos extremos en listados largos; los filtros permiten buscar personas concretas.
+    extremos = pd.concat([asistencia.nlargest(6, "asistencia"), asistencia.nsmallest(6, "asistencia")]).drop_duplicates(grupo)
     c1, c2 = st.columns(2)
     with c1:
-        por_carrera = df.groupby("carrera")["presente"].mean().mul(100).reset_index(name="asistencia")
-        graficos.barras(por_carrera, "carrera", "asistencia", "Asistencia por carrera", umbral=inst.umbral_regular,
+        if len(asistencia) > 12:
+            st.caption("Hasta seis valores altos y seis bajos.")
+        graficos.barras(extremos if len(asistencia) > 12 else asistencia, grupo, "asistencia",
+                        f"Asistencia · {elegido}", umbral=inst.umbral_regular,
                         horizontal=True)
     with c2:
-        conteos = alumnos.groupby(["carrera", "condicion"]).size().unstack(fill_value=0).reset_index()
-        graficos.condicion_apilada(conteos, "carrera", "Condición de las cursadas por carrera")
+        visibles = alumnos[alumnos[grupo].isin(extremos[grupo])] if len(asistencia) > 12 else alumnos
+        conteos = visibles.groupby([grupo, "condicion"]).size().unstack(fill_value=0).reset_index()
+        graficos.condicion_apilada(conteos, grupo, f"Condición de las cursadas · {elegido}")
     frecuencia, unidad = PERIODOS[periodo]
     tendencia = (df.assign(fecha=pd.to_datetime(df["fecha"]).dt.to_period(frecuencia).dt.start_time)
                    .groupby("fecha")["presente"].mean().mul(100).reset_index(name="asistencia"))
@@ -208,6 +233,7 @@ def _carreras(inst: Institucion) -> None:
                         st.rerun()
 
     st.markdown("#### Asignar preceptores a carreras")
+    st.caption("Dirección asigna las carreras. Preceptoría da de alta a los docentes y gestiona sus accesos y carreras.")
     preceptores = inst.personas("preceptor")
     activas = {int(f.id): f.nombre for f in carreras.itertuples() if f.activa}
     if preceptores.empty or not activas:
@@ -226,6 +252,9 @@ def _carreras(inst: Institucion) -> None:
                 else:
                     st.toast("Carreras asignadas")
                     st.rerun()
+        filas = [{"preceptor": nombre, "carreras": ", ".join(n for _, n in inst.carreras_de_preceptor(persona_id))}
+                 for persona_id, nombre in nombres.items()]
+        tabla_html(filas, {"preceptor": "Preceptoría", "carreras": "Carreras asignadas"}, clave="dir_preceptores")
 
 
 # ---------------------------------------------------------------- personal
@@ -240,11 +269,10 @@ def _personal(inst: Institucion, directivo: Persona) -> None:
     plantel = personal.filtrar_personas(plantel, busqueda)
     if rol:
         plantel = plantel[plantel["rol"] == rol]
-    listado = plantel[["apellido", "nombre", "dni", "email", "rol"]].copy()
-    listado["rol"] = listado["rol"].map(NOMBRES_ROL)
-    st.dataframe(listado, hide_index=True, height=260,
-                 column_config={"apellido": "Apellido", "nombre": "Nombre", "dni": "DNI",
-                                "email": "Email", "rol": "Rol"})
+    listado = [{"persona": f"{f.apellido}, {f.nombre}", "dni": f.dni, "email": f.email, "rol": NOMBRES_ROL[f.rol]}
+               for f in plantel.itertuples()]
+    tabla_html(listado, {"persona": "Nombre", "dni": "DNI", "email": "Email", "rol": "Rol"},
+               "No hay personal para los filtros elegidos.", clave="dir_personal")
     personal.tarjeta_credencial("dir_personal")
     c1, c2 = st.columns(2)
     with c1:

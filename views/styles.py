@@ -9,7 +9,6 @@ activa (`configurar_tema`); si no hay ninguna, se usan los valores por defecto d
 from __future__ import annotations
 
 import base64
-import colorsys
 import hashlib
 import io
 import re
@@ -22,6 +21,7 @@ import streamlit as st
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 CLAVE_TEMA = "modo_oscuro"
 EQUIPO = "Tech & Innovation Team"
+ATRIBUCION = f"Desarrollado por {EQUIPO} · Tec. Sup. Ciencia de Datos"
 PRODUCTO = "SIA"
 PRODUCTO_LARGO = "Sistema de Asistencia Inteligente"
 
@@ -99,14 +99,16 @@ SUPERFICIE_OSCURA = "#142033"
 
 
 def _aclarar_para_oscuro(color: str) -> str:
-    """En modo oscuro el acento se aclara hasta contrastar al menos 4.5:1 con la superficie."""
-    h, luz, s = colorsys.rgb_to_hls(*_rgb(color))
-    for _ in range(12):
-        candidato = _hex(colorsys.hls_to_rgb(h, luz, s))
-        if contraste(candidato, SUPERFICIE_OSCURA) >= 4.5:
+    return _acento_contraste(color, "#253B50", "#EEF0EC")
+
+
+def _acento_contraste(color: str, fondo: str, destino: str) -> str:
+    """Conserva el color institucional mientras permita leer texto sobre el fondo."""
+    for paso in range(21):
+        candidato = mezclar(color, destino, paso / 20)
+        if contraste(candidato, fondo) >= 4.5:
             return candidato
-        luz = min(0.85, luz + 0.05)
-    return _hex(colorsys.hls_to_rgb(h, luz, s))
+    return destino
 
 
 def fondo_marca(color: str) -> str:
@@ -192,25 +194,32 @@ def _variables() -> str:
     primario, secundario = t["primario"], t["secundario"]
     if modo_oscuro():
         acento = _aclarar_para_oscuro(primario)
+        apoyo = _aclarar_para_oscuro(secundario)
         return f"""
-  --bg: #0C1420; --surface: #142033; --surface-2: #1B2A41; --campo: #101A2B; --border: #2A3B55;
-  --border-fuerte: #3B4F6C; --ink: #EEF0EC; --ink-2: #D3D9E0; --muted: #A9B3C2; --track: #24354E;
+  color-scheme: dark;
+  --bg: #0C1420; --surface: #142033; --surface-2: #1D3147; --campo: #101A2B; --border: #3B536D;
+  --border-fuerte: #667E94; --ink: #EEF0EC; --ink-2: #E1E8EF; --muted: #B8C7D5; --track: #304761;
+  --sidebar-a: #20374F; --sidebar-b: #172A3F;
   --primary: {acento}; --primary-ink: {tinta_sobre(acento)}; --primary-soft: {mezclar(acento, SUPERFICIE_OSCURA, 0.8)};
-  --primary-hover: {mezclar(acento, '#FFFFFF', 0.12)}; --secondary: {_aclarar_para_oscuro(secundario)};
+  --primary-hover: {mezclar(acento, '#FFFFFF', 0.12)}; --secondary: {apoyo};
   --marca: {fondo_marca(primario)}; --grid: #26364F; --oliva: #A3B35A; --tinte-fondo: 12%;
+  --critico: #FFA9A9; --advertencia: #FFE099; --bueno: #9EE4A9; --info: #A8D2FF;
   --sombra: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px -16px rgba(0, 0, 0, .6);
   --sombra-alta: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 18px 34px -18px rgba(0, 0, 0, .8);
-  --boton-a: {mezclar(_aclarar_para_oscuro(secundario), SUPERFICIE_OSCURA, 0.35)}; --boton-b: {mezclar(acento, SUPERFICIE_OSCURA, 0.3)};
 """
+    acento = _acento_contraste(primario, "#C4D8CE", MARINO)
+    apoyo = _acento_contraste(secundario, "#C4D8CE", MARINO)
     return f"""
+  color-scheme: light;
   --bg: #DCE7E1; --surface: #E6EBE1; --surface-2: #D5E2DC; --campo: #EEF0EC; --border: #ACBEB5;
-  --border-fuerte: #869D92; --ink: {MARINO}; --ink-2: #26344A; --muted: #405365; --track: #B7CAC1;
-  --primary: {primario}; --primary-ink: {tinta_sobre(primario)}; --primary-soft: {mezclar(primario, '#FFFFFF', 0.9)};
-  --primary-hover: {mezclar(primario, MARINO, 0.25)}; --secondary: {secundario};
+  --border-fuerte: #73897D; --ink: {MARINO}; --ink-2: #26344A; --muted: #405365; --track: #B7CAC1;
+  --sidebar-a: #C4D8CE; --sidebar-b: #D3E1D0;
+  --primary: {acento}; --primary-ink: #FFFFFF; --primary-soft: {mezclar(acento, '#EEF0EC', 0.88)};
+  --primary-hover: {mezclar(acento, MARINO, 0.25)}; --secondary: {apoyo};
   --marca: {fondo_marca(primario)}; --grid: #BCD0C6; --oliva: {OLIVA}; --tinte-fondo: 25%;
+  --critico: #94252F; --advertencia: #6A4904; --bueno: #215E38; --info: #1D5385;
   --sombra: 0 1px 2px rgba(20, 32, 51, .06), 0 10px 24px -18px rgba(20, 32, 51, .35);
   --sombra-alta: 0 2px 4px rgba(20, 32, 51, .07), 0 18px 32px -20px rgba(20, 32, 51, .5);
-  --boton-a: {mezclar(secundario, MARINO, 0.12)}; --boton-b: {mezclar(primario, MARINO, 0.1)};
 """
 
 
@@ -218,7 +227,7 @@ _CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap');
 :root, .stApp {{ {variables}
-  --critico: #d03b3b; --advertencia: #b7791f; --bueno: #0a7f0a; --radio: 14px; --radio-chico: 10px; }}
+  --radio: 14px; --radio-chico: 10px; }}
 
 /* Tipografía (sin tocar los íconos Material de Streamlit) */
 html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button,
@@ -237,18 +246,33 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
     radial-gradient(1100px 620px at 105% 0%, color-mix(in srgb, var(--secondary) var(--tinte-fondo), transparent), transparent 78%),
     radial-gradient(900px 590px at 0% 110%, color-mix(in srgb, var(--oliva) var(--tinte-fondo), transparent), transparent 75%),
     var(--bg) !important; background-attachment: fixed !important; }}
-.block-container {{ padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 1280px; }}
-section[data-testid="stSidebar"] {{ border-right: 1px solid var(--border-fuerte);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--secondary) 10%, var(--surface)) 0%, var(--surface) 42%,
-    color-mix(in srgb, var(--oliva) 9%, var(--surface)) 100%) !important; }}
-section[data-testid="stSidebar"] * {{ color: var(--ink); }}
+[data-testid="stMain"] {{ min-width: 0; }}
+.block-container {{
+  width: 100%; max-width: 1600px !important; min-width: 0; margin-inline: auto; box-sizing: border-box;
+  padding: 3.3rem clamp(1rem, 3vw, 2.6rem) 2.5rem;
+}}
+[data-testid="stColumn"], [role="tabpanel"] {{ min-width: 0; }}
+[data-testid="stSidebar"] {{
+  color: var(--ink); border-inline-end: 1px solid var(--border-fuerte);
+  background: linear-gradient(155deg, var(--sidebar-a), var(--sidebar-b) 80%) !important;
+  box-shadow: 10px 0 30px -24px var(--ink);
+}}
+[data-testid="stSidebarContent"] {{ min-width: 0; }}
+[data-testid="stSidebarCollapseButton"] button {{ color: var(--ink) !important; }}
 [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li, [data-testid="stMarkdownContainer"] h1,
 [data-testid="stMarkdownContainer"] h2, [data-testid="stMarkdownContainer"] h3, [data-testid="stMarkdownContainer"] h4,
 [data-testid="stMarkdownContainer"] h5, [data-testid="stHeading"] *, [data-testid="stWidgetLabel"] p,
 [data-testid="stWidgetLabel"] label, .stRadio label p, .stCheckbox label p, [data-testid="stToggle"] p {{ color: var(--ink); }}
 [data-testid="stWidgetLabel"] p {{ font-weight: 600; font-size: .95rem; color: var(--ink-2) !important; }}
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: var(--muted) !important; font-size: .93rem; }}
-[data-testid="stMarkdownContainer"] a {{ color: var(--primary); }}
+[data-testid="stMarkdownContainer"] a {{ color: var(--primary) !important; text-underline-offset: .15em; }}
+[data-testid="stMarkdownContainer"] code, [data-testid="stWidgetLabel"] code {{
+  color: var(--ink) !important; background: var(--campo) !important;
+}}
+[data-testid="stText"] {{ color: var(--ink) !important; white-space: pre-wrap !important; overflow-wrap: anywhere; }}
+:where(button, input, textarea, a, summary, [role="tab"]):focus-visible {{
+  outline: 2px solid var(--primary) !important; outline-offset: 2px;
+}}
 hr {{ border-color: var(--border) !important; }}
 
 /* Encabezado nativo: oculto salvo el botón ">>" que abre la barra lateral en celulares */
@@ -276,16 +300,57 @@ div:has(> input[role="combobox"]), [data-baseweb="input"], [data-baseweb="base-i
 [data-baseweb="select"] div {{
   color: var(--ink) !important; -webkit-text-fill-color: var(--ink) !important; background-color: transparent !important; border: none !important;
 }}
+[data-testid="stDateInput"] [role="spinbutton"], [data-testid="stDateInput"] [role="group"],
+[data-testid="stDateInput"] input, [data-testid="stDateInput"] button, [data-testid="stColorPicker"] label {{
+  color: var(--ink) !important; caret-color: var(--primary);
+}}
+[data-testid="stDateInput"] [role="group"] {{ background: var(--campo); border-radius: var(--radio-chico); }}
+[data-testid="stDateInputCalendar"] {{
+  background: var(--surface) !important; color: var(--ink) !important;
+  border: 1px solid var(--border-fuerte) !important; border-radius: var(--radio) !important;
+  box-shadow: var(--sombra-alta);
+}}
+[data-testid="stDateInputCalendar"] :is(button, [role="button"], [role="grid"]) {{ color: var(--ink) !important; }}
+[data-testid="stDateInputCalendar"] :is(th, [aria-disabled="true"], :disabled) {{ color: var(--muted) !important; }}
+[data-testid="stDateInputCalendar"] :is(button:enabled, [role="gridcell"] [role="button"]:not([aria-disabled="true"])):hover {{
+  background: var(--surface-2) !important;
+}}
+[data-testid="stDateInputCalendar"] [role="gridcell"][aria-selected="true"] [role="button"] {{
+  background: var(--primary) !important; color: var(--primary-ink) !important;
+}}
+[data-testid="stDateInputCalendar"] [role="button"]:focus-visible {{
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}}
 [data-testid="stTextInputRootElement"]:focus-within, [data-testid="stTextAreaRootElement"]:focus-within,
 [data-testid="stSelectbox"] [role="group"]:focus-within, [data-baseweb="input"]:focus-within {{
   border-color: var(--primary) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent) !important;
 }}
 input::placeholder, textarea::placeholder {{ color: var(--muted) !important; -webkit-text-fill-color: var(--muted) !important; }}
 [role="listbox"], [role="listbox"] [role="option"] {{ background: var(--campo) !important; color: var(--ink) !important; }}
-[role="listbox"] [role="option"]:hover, [role="listbox"] [aria-selected="true"] {{ background: var(--surface-2) !important; }}
+[role="listbox"] [role="option"]:hover, [role="listbox"] [aria-selected="true"],
+[role="listbox"] [role="option"]:focus-visible {{ background: var(--surface-2) !important; }}
+[role="listbox"] [role="option"] * {{ color: inherit !important; }}
 [data-baseweb="tag"] {{ background: var(--surface-2) !important; border-radius: 4px !important; }}
 [data-baseweb="tag"] span {{ color: var(--ink) !important; }}
-[data-testid="stCheckbox"] label > div:first-child {{ background-color: var(--surface); border-color: var(--border-fuerte); }}
+[data-testid="stFileUploaderDropzone"] {{
+  background: var(--campo) !important; color: var(--ink) !important; border-color: var(--border-fuerte) !important;
+}}
+[data-testid="stFileUploaderDropzone"] small, [data-testid="stFileUploaderFile"] small,
+[data-testid="stForm"] [aria-live] {{ color: var(--muted) !important; }}
+[data-testid="stFileUploaderFile"], [data-testid="stFileUploaderDropzoneInstructions"],
+[data-testid="stNumberInput"] button, [data-testid="stTextInputRootElement"] button,
+[data-testid="stSelectbox"] button, [data-testid="stMultiSelect"] button,
+[data-testid="stTooltipIcon"] {{ color: var(--ink) !important; }}
+[role="tooltip"] {{ color: var(--ink) !important; background: var(--surface-2) !important; }}
+[role="tooltip"] p {{ color: inherit !important; }}
+[data-testid="stCheckbox"] label > div:first-child {{ border-color: var(--border-fuerte); }}
+[data-testid="stCheckbox"] label:has(input:not(:checked)) > div:first-child {{ background-color: var(--campo); }}
+[data-testid="stCheckbox"] label:has(input:checked) > div:first-child {{
+  background-color: var(--primary); border-color: var(--primary); color: var(--primary-ink);
+}}
+[data-testid="stCheckbox"] label:has(input:checked) svg {{ color: var(--primary-ink); }}
+[data-testid="stProgress"] [role="progressbar"] {{ background: var(--track) !important; }}
+[data-testid="stProgress"] [role="progressbar"] > div {{ background: var(--primary) !important; }}
 
 /* Botones: sólidos, sin degradés ni elevación */
 .stButton > button, .stDownloadButton > button, .stFormSubmitButton > button, [data-testid="stPopoverButton"] {{
@@ -299,7 +364,8 @@ button[kind^="primary"] p, button[data-testid^="stBaseButton-primary"] p {{ colo
 button[kind^="primary"]:hover, button[data-testid^="stBaseButton-primary"]:hover {{
   background: var(--primary-hover) !important; border-color: var(--primary-hover) !important;
 }}
-button[kind^="secondary"], button[data-testid^="stBaseButton-secondary"], [data-testid="stPopoverButton"] {{
+button[kind^="secondary"], button[data-testid^="stBaseButton-secondary"], [data-testid="stPopoverButton"],
+[data-testid="stLinkButton"] a {{
   background: var(--campo) !important; color: var(--ink) !important; border: 1px solid var(--border-fuerte) !important;
 }}
 button[kind^="secondary"] p, button[data-testid^="stBaseButton-secondary"] p, [data-testid="stPopoverButton"] p {{ color: var(--ink) !important; }}
@@ -307,7 +373,10 @@ button[kind^="secondary"]:hover, button[data-testid^="stBaseButton-secondary"]:h
   background: var(--surface-2) !important; border-color: var(--muted) !important;
 }}
 button[data-testid="stBaseButton-elementToolbar"] {{ border: none !important; background: transparent !important; }}
-.stButton > button:disabled, .stFormSubmitButton > button:disabled {{ opacity: .5; }}
+.stButton > button:disabled, .stFormSubmitButton > button:disabled {{
+  opacity: 1; background: var(--surface-2) !important; border-color: var(--border) !important; color: var(--muted) !important;
+}}
+.stButton > button:disabled p, .stFormSubmitButton > button:disabled p {{ color: var(--muted) !important; }}
 
 /* Contenedores */
 [data-testid="stForm"], [data-testid="stExpander"] details, div[data-testid="stVerticalBlockBorderWrapper"],
@@ -335,16 +404,19 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 [data-testid="stExpander"] summary {{ background: var(--surface) !important; border-radius: var(--radio); }}
 [data-testid="stExpander"] summary, [data-testid="stExpander"] summary p, [data-testid="stExpander"] summary span {{ color: var(--ink) !important; font-weight: 500; }}
 [data-testid="stExpander"] summary:hover {{ background: var(--surface-2) !important; }}
-[data-testid="stAlert"], [data-testid="stAlertContainer"] {{ border-radius: var(--radio) !important; }}
+[data-testid="stAlertContainer"] {{
+  border-radius: var(--radio) !important; background: var(--surface-2) !important; color: var(--ink) !important;
+  border: 1px solid var(--border) !important;
+}}
+[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] li {{ color: var(--ink) !important; }}
 [data-testid="stCode"] pre, [data-testid="stCode"] code, .stCodeBlock pre {{
   background: var(--surface-2) !important; color: var(--ink) !important; border-radius: var(--radio-chico) !important;
 }}
-[data-testid="stDataFrame"], [data-testid="stDataEditor"] {{ border-radius: var(--radio); overflow: hidden; border: 1px solid var(--border); }}
 [data-testid="stImage"] img {{ border-radius: var(--radio-chico); }}
 
 /* Pestañas: subrayado, sin rellenos */
 .stTabs [role="tablist"], .stTabs [data-baseweb="tab-list"] {{
-  gap: 1.4rem; flex-wrap: wrap; overflow-x: visible !important; border-bottom: 1px solid var(--border); padding: 0;
+  gap: .15rem 1.3rem; flex-wrap: wrap; overflow-x: visible !important; border-bottom: 1px solid var(--border); padding: 0;
 }}
 .stTabs [role="tab"], .stTabs [data-baseweb="tab"] {{
   background: transparent !important; border: none !important; border-bottom: 2px solid transparent !important;
@@ -452,8 +524,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 /* Botón principal redondeado en degradé (acceso y cambio de contraseña) */
 .st-key-sia_login_form button[data-testid^="stBaseButton-primary"], .st-key-sia_cambio button[data-testid^="stBaseButton-primary"] {{
   border-radius: 999px !important; min-height: 3.1rem; border: none !important; margin-top: .35rem;
-  background: linear-gradient(100deg, var(--boton-a), var(--boton-b)) !important;
-  box-shadow: 0 12px 24px -14px color-mix(in srgb, var(--boton-b) 85%, transparent) !important; }}
+  background: linear-gradient(100deg, var(--marca), color-mix(in srgb, var(--marca) 84%, var(--secondary))) !important;
+  box-shadow: 0 12px 24px -14px var(--marca) !important; }}
 .st-key-sia_login_form button[data-testid^="stBaseButton-primary"] p, .st-key-sia_cambio button[data-testid^="stBaseButton-primary"] p {{
   color: #fff !important; font-size: 1.05rem !important; font-weight: 700 !important; letter-spacing: .01em; }}
 .st-key-sia_login_form button[data-testid^="stBaseButton-primary"]:hover, .st-key-sia_cambio button[data-testid^="stBaseButton-primary"]:hover {{
@@ -535,13 +607,14 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-barra > div {{ height: 100%; background: var(--tono); }}
 
 /* Tablas responsivas (sin scroll horizontal) */
-.sia-tabla {{ width: 100%; max-width: 100%; margin: .3rem 0 1rem; }}
-.sia-tabla table {{ width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border);
+.sia-tabla {{ width: 100%; max-width: 100%; margin: .3rem 0 1rem; container-type: inline-size; }}
+.sia-tabla table {{ width: 100%; table-layout: fixed; border-spacing: 0; background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radio); overflow: hidden; font-size: .95rem; }}
 .sia-tabla th {{ background: color-mix(in srgb, var(--primary) 9%, var(--surface-2)); color: var(--ink-2); text-align: left; font-weight: 700; padding: .6rem .75rem;
   font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border-fuerte); }}
-.sia-tabla td {{ padding: .6rem .75rem; color: var(--ink); border-bottom: 1px solid var(--border); overflow-wrap: break-word; vertical-align: top;
+.sia-tabla td {{ padding: .6rem .75rem; color: var(--ink); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; vertical-align: top;
   font-variant-numeric: tabular-nums; }}
+.sia-celda {{ min-width: 0; }}
 .sia-tabla tr:last-child td {{ border-bottom: none; }}
 .sia-tabla tbody td {{ transition: background-color .15s ease; }}
 .sia-tabla tbody tr:hover td {{ background: color-mix(in srgb, var(--primary) 7%, transparent); }}
@@ -550,13 +623,13 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-mini-barra > div {{ height: 100%; background: var(--tono); }}
 .sia-estado {{ display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; }}
 .sia-estado::before {{ content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tono); flex: 0 0 auto; }}
-@media (max-width: 640px) {{
+@container (max-width: 640px) {{
   .sia-tabla table, .sia-tabla tbody, .sia-tabla tr, .sia-tabla td {{ display: block; width: 100%; }}
   .sia-tabla table {{ border: none; background: transparent; }}
-  .sia-tabla thead {{ display: none; }}
+  .sia-tabla thead {{ position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }}
   .sia-tabla tr {{ background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); margin-bottom: .5rem; padding: .3rem 0; }}
-  .sia-tabla td {{ border: none; padding: .2rem .7rem; display: flex; gap: .6rem; }}
-  .sia-tabla td::before {{ content: attr(data-label); flex: 0 0 38%; color: var(--muted); font-size: .8rem; font-weight: 700;
+  .sia-tabla td {{ border: none; padding: .24rem .7rem; display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr); gap: .55rem; }}
+  .sia-tabla td::before {{ content: attr(data-label); color: var(--muted); font-size: .8rem; font-weight: 700;
     text-transform: uppercase; letter-spacing: .03em; }}
 }}
 
@@ -572,14 +645,14 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-marca small {{ font-size: .7rem; font-weight: 600; color: var(--muted); }}
 .sia-marca.presente {{ background: color-mix(in srgb, var(--bueno) 12%, var(--surface)); color: var(--bueno); }}
 .sia-marca.tarde {{ background: color-mix(in srgb, #fab219 18%, var(--surface)); color: var(--advertencia); }}
-.sia-marca.justificado {{ background: color-mix(in srgb, #2a78d6 12%, var(--surface)); color: #2a78d6; }}
+.sia-marca.justificado {{ background: color-mix(in srgb, var(--info) 12%, var(--surface)); color: var(--info); }}
 .sia-marca.ausente {{ background: color-mix(in srgb, var(--critico) 12%, var(--surface)); color: var(--critico); }}
 .sia-leyenda {{ display: flex; flex-wrap: wrap; gap: .8rem; font-size: .9rem; color: var(--muted); margin: .2rem 0 .4rem; }}
 .sia-leyenda .sia-marca {{ min-width: 1.6rem; display: inline-flex; flex-direction: row; margin-right: .25rem; }}
 @media (max-width: 640px) {{ .sia-hist-fila {{ grid-template-columns: 1fr; }} }}
 
 .sia-pie {{ margin-top: 2.5rem; padding-top: .9rem; border-top: 1px solid var(--border); display: flex; align-items: center;
-  justify-content: center; gap: .5rem; flex-wrap: wrap; color: var(--muted); font-size: .86rem; }}
+  justify-content: center; gap: .5rem; flex-wrap: wrap; color: var(--muted); font-size: .86rem; text-align: center; }}
 .sia-pie img {{ width: 28px; height: 28px; object-fit: contain; background: #fff; border-radius: 4px; border: 1px solid var(--border); }}
 
 @media (max-width: 768px) {{
@@ -605,6 +678,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
   .sia-encabezado p {{ font-size: .93rem; }}
   .sia-pin {{ font-size: 1.7rem; letter-spacing: .16em; }}
   .stTabs [role="tablist"] {{ gap: .2rem 1rem; }}
+  [data-testid="stPopoverBody"] {{ max-width: calc(100vw - 1.4rem) !important; }}
+  [data-testid="stFileUploaderDropzone"] {{ flex-wrap: wrap; }}
   [data-testid="stHorizontalBlock"] {{ flex-wrap: wrap !important; gap: .7rem !important; }}
   [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ width: 100% !important; flex: 1 1 100% !important; min-width: 100% !important; }}
 }}
@@ -613,16 +688,6 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 """
 
 # Modo oscuro: tablas nativas (canvas) se oscurecen con un filtro; el resto usa las variables.
-_CSS_OSCURO = """
-<style>
-[data-testid="stDataFrame"], [data-testid="stDataEditor"] { filter: invert(0.9) hue-rotate(180deg); }
-[data-testid="stAlertContainer"] { background: var(--surface-2) !important; border: 1px solid var(--border-fuerte) !important; }
-.sia-login-marca::after { background: linear-gradient(100deg, rgba(6, 10, 18, .72) 0%, rgba(6, 10, 18, .48) 55%, rgba(6, 10, 18, .18) 100%); }
-[data-testid="stAlertContainer"] p, [data-testid="stAlertContainer"] li { color: var(--ink) !important; }
-.sia-logo { background: #fff; }
-</style>
-"""
-
 # Elementos flotantes de Streamlit / Streamlit Cloud. Se inyecta en la app y, mediante el script PWA, también en
 # la página contenedora de Streamlit Cloud (mismo dominio). Ver docs/ARQUITECTURA.md.
 CSS_OCULTAR_CLOUD = """
@@ -654,7 +719,7 @@ div[style*="position: fixed"][style*="bottom"]:not(:has(iframe:not([title="strea
 
 def inyectar_css() -> None:
     css = _CSS.format(variables=_variables(), fuente=FUENTE) + f"<style>{CSS_OCULTAR_CLOUD}</style>"
-    st.markdown(css + (_CSS_OSCURO if modo_oscuro() else ""), unsafe_allow_html=True)
+    st.markdown(css, unsafe_allow_html=True)
 
 
 def _sincronizar_tema(clave: str) -> None:
@@ -744,7 +809,7 @@ def panel_login(items: list[tuple[str, str]]) -> None:
         f'<div class="centro"><span class="eyebrow">{PRODUCTO} · {PRODUCTO_LARGO}</span>'
         f'<h2>¡Hola de nuevo!</h2><p>Ingresá para registrar y consultar la asistencia de {_html(t["corto"])}, '
         f"desde la compu o el celular.</p><ul>{lista}</ul></div>"
-        f'<div class="pie">Desarrollado por {EQUIPO}</div></div>',
+        f'<div class="pie">{escape(ATRIBUCION)}</div></div>',
         unsafe_allow_html=True,
     )
 
@@ -757,7 +822,7 @@ def titulo_login(titulo: str, bajada: str) -> None:
 def footer() -> None:
     logo = _logo_tech()
     img = f'<img src="{logo}" alt="Logo {EQUIPO}">' if logo else ""
-    st.markdown(f'<div class="sia-pie">{img}<span>{PRODUCTO} · Desarrollado por {EQUIPO}</span></div>',
+    st.markdown(f'<div class="sia-pie">{img}<span>{escape(ATRIBUCION)}</span></div>',
                 unsafe_allow_html=True)
 
 
@@ -848,14 +913,26 @@ def _celda(valor) -> str:
     return escape(str(valor))
 
 
-def tabla_html(filas: list[dict], columnas: dict[str, str], vacio: str = "Sin datos.") -> None:
+def tabla_html(filas: list[dict], columnas: dict[str, str], vacio: str = "Sin datos.", *,
+               clave: str | None = None) -> None:
     """Tabla responsiva: en celulares cada fila es una tarjeta (nunca hay scroll horizontal)."""
     if not filas:
         st.markdown(f'<div class="sia-tabla"><span class="sia-vacio">{escape(vacio)}</span></div>', unsafe_allow_html=True)
         return
-    cabecera = "".join(f"<th>{escape(t)}</th>" for t in columnas.values())
-    cuerpo = "".join("<tr>" + "".join(f'<td data-label="{escape(t)}">{_celda(f.get(k))}</td>' for k, t in columnas.items())
-                     + "</tr>" for f in filas)
+    if clave and len(filas) > 12:
+        total = len(filas)
+        cantidad = (total - 1) // 12 + 1
+        pagina = st.selectbox("Página", list(range(1, cantidad + 1)), format_func=lambda p: f"{p} de {cantidad}",
+                               key=f"tabla_pagina_{clave}")
+        inicio, fin = (pagina - 1) * 12, min(pagina * 12, total)
+        st.caption(f"Filas {inicio + 1} a {fin} de {total}")
+        filas = filas[inicio:fin]
+    cabecera = "".join(f'<th scope="col">{escape(t)}</th>' for t in columnas.values())
+    cuerpo = "".join(
+        "<tr>" + "".join(f'<td data-label="{escape(t)}"><div class="sia-celda">{_celda(f.get(k))}</div></td>'
+                         for k, t in columnas.items()) + "</tr>"
+        for f in filas
+    )
     st.markdown(f'<div class="sia-tabla"><table><thead><tr>{cabecera}</tr></thead><tbody>{cuerpo}</tbody></table></div>',
                 unsafe_allow_html=True)
 
@@ -916,7 +993,7 @@ def series() -> list[str]:
 def color_serie_unica() -> str:
     """Una sola serie: el acento de la institución (aclarado en modo oscuro)."""
     primario = tema()["primario"]
-    return _aclarar_para_oscuro(primario) if modo_oscuro() else primario
+    return _aclarar_para_oscuro(primario) if modo_oscuro() else _acento_contraste(primario, "#C4D8CE", MARINO)
 
 
 def estilo_plotly(fig, alto: int = 340, titulo: str | None = None):

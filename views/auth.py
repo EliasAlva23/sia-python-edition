@@ -217,6 +217,9 @@ def render_acceso() -> None:
             )
             if pendiente:
                 _registro_desde_clase(pendiente)
+            with st.expander("Usar SIA en el celular", icon=":material/install_mobile:"):
+                st.write("SIA se adapta a tu pantalla. Para tenerla a mano, abrí el menú de Chrome en Android "
+                         "o tocá Compartir en Safari en iPhone y elegí «Agregar a pantalla de inicio».")
             _ayuda_demo()
 
 

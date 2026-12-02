@@ -37,14 +37,16 @@ def boton_drive(nombre: str, contenido: bytes, clave: str, etiqueta: str = "☁�
             st.error(f"⛔ {resultado.mensaje}")
 
 
-def exportaciones(nombre_base: str, hojas: dict[str, pd.DataFrame], clave: str) -> None:
-    """Fila de botones: CSV (primera hoja), Excel (todas las hojas) y envío del Excel a Drive."""
-    primera = next(iter(hojas.values()))
+def exportaciones(nombre_base: str, hojas: dict[str, pd.DataFrame], clave: str, *, incluir_csv: bool = True) -> None:
+    """Ofrece Excel, envío a Drive y, si corresponde, la primera hoja como CSV."""
     xlsx = excel_bytes(hojas)
-    c1, c2, c3 = st.columns(3)
-    c1.download_button("⬇️ CSV", primera.to_csv(index=False).encode("utf-8-sig"), file_name=f"{nombre_base}.csv",
-                       mime="text/csv", key=f"{clave}_csv", width="stretch")
-    c2.download_button("⬇️ Excel", xlsx, file_name=f"{nombre_base}.xlsx", key=f"{clave}_xlsx", width="stretch",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    with c3:
+    columnas = st.columns(3 if incluir_csv else 2)
+    if incluir_csv:
+        primera = next(iter(hojas.values()))
+        columnas[0].download_button("⬇️ CSV", primera.to_csv(index=False).encode("utf-8-sig"),
+                                    file_name=f"{nombre_base}.csv", mime="text/csv", key=f"{clave}_csv", width="stretch")
+    excel, drive = columnas[-2:]
+    excel.download_button("⬇️ Excel", xlsx, file_name=f"{nombre_base}.xlsx", key=f"{clave}_xlsx", width="stretch",
+                          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    with drive:
         boton_drive(f"{nombre_base}.xlsx", xlsx, f"{clave}_drive")

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import crear_materia
 
+from core.database import get_connection
 from core.tiempo import hoy
 from models import asistencia_docente, cuentas, demo, justificativo
 from models.asistencia import RegistroAsistencia
@@ -36,6 +37,11 @@ def test_justificativo_docente_requiere_otra_persona_y_no_se_duplica(institucion
     with pytest.raises(ValueError, match="debe resolverlo"):
         justificativo.resolver(id_jus, True, docente.id)
     asistencia_docente.registrar(institucion.id, docente.id, materia.id, fecha, "ausente", preceptor.id)
+    assert justificativo.revisar_lote([id_jus], "visto", preceptor.id, institucion_id=institucion.id) == (1, 0)
+    revisado = justificativo.listar(institucion.id, titular_docente=docente.id).iloc[0]
+    assert revisado["estado"] == "pendiente" and revisado["visto_en"]
+    assert asistencia_docente.historial(institucion.id, docente.id)["estado"].tolist() == ["ausente"]
+    assert justificativo.revisar_lote([id_jus], "visto", preceptor.id, institucion_id=institucion.id) == (0, 0)
     assert justificativo.resolver(id_jus, True, preceptor.id, "Comprobante revisado") == 1
     assert asistencia_docente.historial(institucion.id, docente.id)["estado"].tolist() == ["justificado"]
     assert justificativo.listar(institucion.id, titular_docente=docente.id)["estado"].tolist() == ["aprobado"]
@@ -61,6 +67,39 @@ def test_justificacion_masiva_mixta_y_planilla(institucion):
     assert list(planilla.columns) == ["Materia", "Alumno", "DNI", fecha.isoformat()]
     assert planilla[fecha.isoformat()].tolist() == ["J"]
     assert planilla_asistencia(df.iloc[:0], [fecha.isoformat()], {}).empty
+
+
+def test_revision_lote_no_modifica_otras_instituciones(institucion, otra_institucion):
+    preceptor = _crear_persona(institucion, "preceptor", "31001002")
+    asignar_rol(preceptor.id, otra_institucion.id, "preceptor")
+    alumno = _crear_persona(institucion, "estudiante", "41001001")
+    asignar_rol(alumno.id, otra_institucion.id, "estudiante")
+    local, ajeno = (
+        justificativo.crear(alumno.id, i.id, None, hoy(), hoy(), "Turno médico", alumno.id)
+        for i in (institucion, otra_institucion)
+    )
+    with pytest.raises(ValueError, match="Ya hay un justificativo"):
+        justificativo.crear(alumno.id, institucion.id, None, hoy(), hoy(), "Turno médico", alumno.id)
+    with pytest.raises(ValueError, match="debe resolverlo"):
+        justificativo.revisar_lote([local, ajeno], "visto", preceptor.id, institucion_id=institucion.id)
+    assert justificativo.listar(institucion.id)["visto_en"].isna().all()
+
+
+def test_exportacion_diaria_solo_incluye_la_fecha_elegida(institucion):
+    docente = _crear_persona(institucion, "docente", "31001001")
+    alumno = _crear_persona(institucion, "estudiante", "41001001")
+    materia = crear_materia(docente.id, institucion.id)
+    materia.inscribir(alumno.id)
+    ayer = hoy() - timedelta(days=1)
+    with get_connection() as conn:
+        conn.execute("UPDATE inscripciones SET inscripto_en = ? WHERE materia_id = ?", (ayer.isoformat(), materia.id))
+    materia.clase_en_fecha(ayer, crear=True)
+    materia.abrir_clase("Clase para exportar")
+    fecha = hoy()
+    assert len(Materia.registros_df([materia.id])) == 2
+    df = Materia.registros_df([materia.id], periodo=(fecha, fecha))
+    assert df["fecha"].tolist() == [fecha.isoformat()]
+    assert planilla_asistencia(df, [fecha.isoformat()], {materia.id: materia.nombre}).iloc[0, -1] == "A"
 
 
 def test_preceptor_asignado_a_carreras_de_su_institucion(institucion, otra_institucion):

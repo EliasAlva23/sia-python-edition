@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import secrets
 import sqlite3
+from datetime import date
 
 import pandas as pd
 
@@ -490,7 +491,8 @@ class Materia:
 
     # ----- ciencia de datos -----
     @staticmethod
-    def registros_df(materia_ids: list[int], estudiante_id: int | None = None) -> pd.DataFrame:
+    def registros_df(materia_ids: list[int], estudiante_id: int | None = None, *,
+                     periodo: tuple[date, date] | None = None) -> pd.DataFrame:
         """Formato largo (una fila por alumno x clase), contando solo clases posteriores a la inscripción."""
         columnas = [
             "materia_id", "materia", "estudiante_id", "dni", "alumno", "clase_id", "fecha",
@@ -515,6 +517,9 @@ class Materia:
         if estudiante_id is not None:
             sql += " AND u.id = ?"
             params.append(estudiante_id)
+        if periodo is not None:
+            sql += " AND c.fecha BETWEEN ? AND ?"
+            params.extend(fecha.isoformat() for fecha in periodo)
         sql += " ORDER BY c.fecha, alumno"
         with get_connection() as conn:
             filas = conn.execute(sql, params).fetchall()

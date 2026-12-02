@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import timedelta
+from datetime import date, timedelta
 from html import escape
 
 import pandas as pd
@@ -14,7 +14,6 @@ from core.reportes import (
     nombre_reporte_clase,
     reporte_clase,
 )
-from core.tiempo import hoy
 from core.validaciones import (
     COMISIONES,
     CURSOS,
@@ -564,7 +563,9 @@ def _tab_lector(docente: Docente, materia: Materia) -> None:
 def _exportar_asistencia(materias: list[Materia], activa: Materia | None) -> None:
     if not materias:
         return
-    with st.expander("Exportar planilla de asistencia"):
+    with st.expander("Exportar planilla de asistencia", key="doc_abrir_planilla", on_change="rerun") as panel:
+        if not panel.open:
+            return
         nombres = {m.id: f"{m.nombre} · {m.curso_comision}".rstrip(" ·") for m in materias}
         opciones = [None, *nombres]
         materia_id = st.selectbox("Materia para exportar", opciones, index=opciones.index(activa.id) if activa else 0,
@@ -575,26 +576,24 @@ def _exportar_asistencia(materias: list[Materia], activa: Materia | None) -> Non
             st.caption("Todavía no hay clases registradas para exportar.")
             return
         c1, c2 = st.columns(2)
-        anios = sorted({hoy().year, *(int(fecha[:4]) for fecha in fechas)}, reverse=True)
-        anio = c1.selectbox("Ciclo lectivo", anios, index=anios.index(int(fechas[-1][:4])))
-        periodo = c2.radio("Exportar por", ["Mes", "Ciclo lectivo completo"], horizontal=True)
+        anios = sorted({int(fecha[:4]) for fecha in fechas}, reverse=True)
+        anio = c1.selectbox("Ciclo lectivo", anios)
+        periodo = c2.radio("Período de la planilla", ["Por día", "Por mes", "Ciclo lectivo completo"], horizontal=True)
         prefijo = str(anio)
-        if periodo == "Mes":
+        if periodo == "Por día":
+            dias = [fecha for fecha in reversed(fechas) if fecha.startswith(prefijo)]
+            prefijo = st.selectbox("Fecha de clase", dias, format_func=lambda f: pd.Timestamp(f).strftime("%d/%m/%Y"))
+        elif periodo == "Por mes":
             meses = sorted({int(fecha[5:7]) for fecha in fechas if fecha.startswith(prefijo)})
-            if not meses:
-                st.caption("No hay clases registradas en ese ciclo.")
-                return
-            mes = st.selectbox("Mes", meses, index=len(meses) - 1, format_func=lambda n: MESES[n - 1])
+            mes = st.selectbox("Mes", list(reversed(meses)), format_func=lambda n: MESES[n - 1])
             prefijo = f"{anio}-{mes:02d}"
         fechas = [fecha for fecha in fechas if fecha.startswith(prefijo)]
-        if not fechas:
-            st.caption("No hay clases registradas para el período elegido.")
-            return
-        df = Materia.registros_df([m.id for m in seleccion])
-        planilla = planilla_asistencia(df[df["fecha"].isin(fechas)], fechas, nombres)
+        intervalo = (date.fromisoformat(fechas[0]), date.fromisoformat(fechas[-1]))
+        df = Materia.registros_df([m.id for m in seleccion], periodo=intervalo)
+        planilla = planilla_asistencia(df, fechas, nombres)
         st.caption("Una columna por fecha de clase. P = presente, A = ausente, T = tardanza, J = justificada.")
         nombre = f"asistencia_{materia_id or 'todas'}_{prefijo}"
-        exportaciones(nombre, {"Asistencia": planilla}, "doc_planilla")
+        exportaciones(nombre, {"Asistencia": planilla}, "doc_planilla", incluir_csv=False)
 
 
 def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
@@ -673,7 +672,8 @@ def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
     riesgo["pct_asistencia"] = riesgo["pct_asistencia"].round(1)
     riesgo["prob_riesgo"] = (riesgo["prob_riesgo"] * 100).round(0)
     nombre = "historial_" + (materia.codigo_clase if not multi else "todas_mis_materias")
-    exportaciones(nombre, {"Registros": registros, "Historial": matriz, "Condición y riesgo": riesgo}, f"export_{nombre}")
+    exportaciones(nombre, {"Registros": registros, "Historial": matriz, "Condición y riesgo": riesgo},
+                  f"export_{nombre}", incluir_csv=False)
 
 
 def _ejecutar_ia(df: pd.DataFrame, resultados: dict, ids: list[int], umbral: float):

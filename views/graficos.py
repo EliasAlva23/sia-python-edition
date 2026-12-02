@@ -42,7 +42,7 @@ def partir(texto, ancho: int = 20) -> str:
 
 
 def mostrar(fig, alto: int = 320, titulo: str | None = None) -> None:
-    st.plotly_chart(estilo_plotly(fig, alto, titulo), width="stretch", config=_CONFIG)
+    st.plotly_chart(estilo_plotly(fig, alto, titulo), width="stretch", config=_CONFIG, theme=None)
 
 
 def _separador() -> str:

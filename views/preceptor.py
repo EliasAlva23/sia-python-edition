@@ -289,7 +289,9 @@ def _materias_del_docente(docente_id: int, institucion: Institucion) -> None:
         with st.expander("Ver alumnos de una materia"):
             materia_id = st.selectbox("Materia", list(materias), format_func=lambda i: materias[i].nombre,
                                       key="pre_detalle_materia")
-            st.dataframe(materias[materia_id].alumnos()[["apellido", "nombre", "dni"]], hide_index=True, height=220)
+            tabla_html(materias[materia_id].alumnos().to_dict("records"),
+                       {"apellido": "Apellido", "nombre": "Nombre", "dni": "DNI"},
+                       "No hay alumnos inscriptos.", clave=f"pre_materia_{materia_id}")
 
 
 def _gestionar_docente(preceptor: Persona, institucion: Institucion, docentes) -> int | None:
@@ -436,7 +438,9 @@ def _historial_alumno(institucion: Institucion, estudiante_id: int) -> None:
         materia_id = st.selectbox("Historial de la materia", list(nombres), format_func=nombres.get, key="pre_hist_al_mat")
         registros = df.loc[df["materia_id"] == materia_id, ["fecha", "tema", "estado", "metodo"]].copy()
         registros["estado"] = registros["estado"].map(NOMBRE_ESTADO)
-        st.dataframe(registros.sort_values("fecha", ascending=False), hide_index=True, height=260)
+        tabla_html(registros.sort_values("fecha", ascending=False).to_dict("records"),
+                   {"fecha": "Fecha", "tema": "Tema", "estado": "Estado", "metodo": "Registro"},
+                   clave=f"pre_hist_al_{estudiante_id}_{materia_id}")
 
 
 def _historial_docente(institucion: Institucion, docente_id: int) -> None:
@@ -446,7 +450,8 @@ def _historial_docente(institucion: Institucion, docente_id: int) -> None:
         st.caption("Todavía no hay registros de asistencia docente.")
     else:
         historial["estado"] = historial["estado"].map(NOMBRE_ESTADO)
-        st.dataframe(historial[["fecha", "materia", "estado"]], hide_index=True, height=260)
+        tabla_html(historial.to_dict("records"), {"fecha": "Fecha", "materia": "Materia", "estado": "Estado"},
+                   clave=f"pre_hist_doc_{docente_id}")
     materias = {m.id: m for m in Materia.de_docente(docente_id, institucion.id, incluir_archivadas=True)}
     if materias:
         materia_id = st.selectbox("Historial de clases por materia", list(materias), key="pre_hist_doc_mat",
@@ -456,4 +461,5 @@ def _historial_docente(institucion: Institucion, docente_id: int) -> None:
             st.caption("Esta materia todavía no tiene clases registradas.")
         else:
             clases["estado"] = clases["abierta"].map({1: "Abierta", 0: "Cerrada"})
-            st.dataframe(clases[["fecha", "tema", "estado"]], hide_index=True, height=260)
+            tabla_html(clases.to_dict("records"), {"fecha": "Fecha", "tema": "Tema", "estado": "Estado"},
+                       clave=f"pre_clases_{materia_id}")

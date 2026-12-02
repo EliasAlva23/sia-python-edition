@@ -18,7 +18,7 @@ from typing import Iterator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("SIA_DB_PATH", BASE_DIR / "database.db"))
-SCHEMA_VERSION = "6"
+SCHEMA_VERSION = "7"
 ROLES = ("estudiante", "docente", "preceptor", "directivo")
 
 TABLAS = (
@@ -250,6 +250,8 @@ CREATE INDEX IF NOT EXISTS idx_invitaciones_usr ON invitaciones(usuario_id, inst
 _MIGRACIONES = {
     "justificativos": {
         "rol": "TEXT NOT NULL DEFAULT 'estudiante' CHECK (rol IN ('estudiante', 'docente'))",
+        "visto_en": "TEXT",
+        "visto_por": "INTEGER REFERENCES usuarios(id) ON DELETE SET NULL",
     },
     "usuarios": {
         "debe_cambiar_password": "INTEGER NOT NULL DEFAULT 0",

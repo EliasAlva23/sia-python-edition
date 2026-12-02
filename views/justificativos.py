@@ -22,6 +22,10 @@ def _periodo(fila) -> str:
     return desde if desde == hasta else f"{desde} al {hasta}"
 
 
+def _estado(fila) -> str:
+    return "Visto · pendiente" if fila.estado == "pendiente" and pd.notna(fila.visto_en) else fila.estado.capitalize()
+
+
 def _detalle(filas, clave: str) -> None:
     if filas.empty:
         return
@@ -32,9 +36,11 @@ def _detalle(filas, clave: str) -> None:
             return
         elegido = st.selectbox("Justificativo", list(opciones), format_func=opciones.get, key=f"{clave}_ver")
         fila = filas.set_index("id").loc[elegido]
-        st.caption(f"{NOMBRES_ROL[fila.rol]} · DNI {fila.dni} · {fila.estado.capitalize()}")
+        st.caption(f"{NOMBRES_ROL[fila.rol]} · DNI {fila.dni} · {_estado(fila)}")
+        if pd.notna(fila.visto_en):
+            st.caption(f"Primera revisión · {pd.Timestamp(fila.visto_en):%d/%m/%Y %H:%M}")
         st.text(fila.motivo)
-        if fila.observacion:
+        if pd.notna(fila.observacion) and fila.observacion:
             st.caption(f"Observación de revisión · {fila.observacion}")
         archivo = jus.archivo(elegido)
         if archivo is None:
@@ -55,7 +61,7 @@ def _detalle(filas, clave: str) -> None:
 def _tabla(filas, vacio: str) -> None:
     tabla_html(
         [{"persona": f.alumno, "rol": NOMBRES_ROL[f.rol], "materia": f.materia, "periodo": _periodo(f),
-          "estado": estado_html(f.estado.capitalize(), COLOR_ESTADO[f.estado]), "obs": f.observacion or None}
+          "estado": estado_html(_estado(f), COLOR_ESTADO[f.estado]), "obs": f.observacion or None}
          for f in filas.itertuples()],
         {"persona": "Persona", "rol": "Rol", "materia": "Materia", "periodo": "Período",
          "estado": "Estado", "obs": "Observación"},
@@ -75,32 +81,36 @@ def bandeja(institucion: Institucion, usuario_id: int, docente_id: int | None = 
                                                format_func=lambda i: alumnos.get(i, "Todos"))
     todos = jus.listar(institucion.id, docente_id=docente_id, **filtros)
     pendientes = todos[todos["estado"] == "pendiente"]
-    st.markdown(f"#### Pendientes de revisión ({len(pendientes)})")
+    st.markdown(f"#### Pendientes de decisión ({len(pendientes)})")
     _detalle(pendientes, f"{clave}_pend")
     if pendientes.empty:
         st.caption("No hay justificativos pendientes para esta selección.")
     else:
-        opciones = {int(f.id): f"{f.alumno} · {NOMBRES_ROL[f.rol]} · {f.materia} · {_periodo(f)}"
-                    for f in pendientes.itertuples()
-                    if f.rol != "docente" or f.estudiante_id != usuario_id}
+        opciones = {int(f.id): f"{f.alumno} · {NOMBRES_ROL[f.rol]} · {f.materia} · {_periodo(f)} · {_estado(f)}"
+                    for f in pendientes.itertuples() if f.estudiante_id != usuario_id}
         if opciones:
             with st.form(f"{clave}_lote"):
-                elegidos = st.multiselect("Justificativos a resolver", list(opciones), format_func=opciones.get)
+                elegidos = st.multiselect("Seleccionar justificativos", list(opciones), format_func=opciones.get)
                 observacion = st.text_input("Observación para la persona (opcional)", max_chars=300)
-                a1, a2 = st.columns(2)
-                aprobar = a1.form_submit_button("Aprobar seleccionados", type="primary", width="stretch")
-                rechazar = a2.form_submit_button("Rechazar seleccionados", width="stretch")
-            if (aprobar or rechazar) and not elegidos:
+                a1, a2, a3 = st.columns(3)
+                visto = a1.form_submit_button("Marcar como vistos", width="stretch",
+                                              help="Registra la lectura y deja pendiente la decisión.")
+                aprobar = a2.form_submit_button("Aprobar seleccionados", type="primary", width="stretch")
+                rechazar = a3.form_submit_button("Rechazar seleccionados", width="stretch")
+            accion = "visto" if visto else "aprobar" if aprobar else "rechazar" if rechazar else None
+            if accion and not elegidos:
                 st.error("Seleccioná al menos un justificativo.")
-            elif aprobar or rechazar:
+            elif accion:
                 try:
-                    registros = sum(jus.resolver(i, aprobar, usuario_id, observacion, docente_id=docente_id)
-                                    for i in elegidos)
+                    cantidad, registros = jus.revisar_lote(elegidos, accion, usuario_id, observacion,
+                                                            docente_id=docente_id, institucion_id=institucion.id)
                 except ValueError as exc:
                     st.error(str(exc))
                 else:
-                    st.toast(f"Justificativos resueltos · {registros} registros justificados" if aprobar
-                             else "Justificativos rechazados")
+                    mensajes = {"visto": f"Marcados como vistos · {cantidad}",
+                                "aprobar": f"Aprobados · {cantidad} | Registros justificados · {registros}",
+                                "rechazar": f"Rechazados · {cantidad}"}
+                    st.toast(mensajes[accion])
                     st.rerun()
     with st.expander("Resueltos recientemente"):
         resueltos = todos[todos["estado"] != "pendiente"].sort_values("resuelto_en", ascending=False).head(30)
