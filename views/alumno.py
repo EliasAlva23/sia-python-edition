@@ -29,7 +29,7 @@ from views.styles import (
     kpi_grid,
     leyenda_historial,
     tabla_html,
-    tarjeta_progreso,
+    tarjeta_materia,
     tema,
     tono_porcentaje,
 )
@@ -291,15 +291,14 @@ def _tab_historial(materias: list[Materia], df: pd.DataFrame, estudiante: Estudi
     for materia in materias:
         sub, f, faltan = _situacion(materia, df)
         if sub.empty:
-            tarjetas.append(tarjeta_progreso(materia.nombre, "—", "Sin clases todavía", 0, "neutro"))
+            tarjetas.append(tarjeta_materia(materia.nombre, None, 0, 0, materia.umbral, materia.umbral_promocion))
             continue
         p, n = int(sub["presente"].sum()), len(sub)
         pct = 100 * p / n
         condicion = materia.condicion(pct)
         tono = tono_porcentaje(pct, materia.umbral)
-        tarjetas.append(tarjeta_progreso(materia.nombre, f"{pct:.0f}% · {condicion}",
-                                         f"{p}/{n} clases · regulariza {materia.umbral:.0f}% · promociona "
-                                         f"{materia.umbral_promocion:.0f}%", pct, tono))
+        tarjetas.append(tarjeta_materia(materia.nombre, pct, p, n, materia.umbral, materia.umbral_promocion,
+                                        condicion))
         grupos.append((materia.nombre, f"{condicion} · {p} de {n} clases", pct, tono,
                        list(zip(sub["fecha"], sub["estado"], strict=True))))
         if faltan:
@@ -310,7 +309,7 @@ def _tab_historial(materias: list[Materia], df: pd.DataFrame, estudiante: Estudi
             avisos.append((f"{materia.nombre}: atención a las faltas seguidas",
                            f"Llevás {f['racha_actual']} ausencias consecutivas (máximo {f['max_consecutivas']}).",
                            TONOS["ambar"]))
-    st.markdown(f'<div class="sia-grid">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="sia-materias">{"".join(tarjetas)}</div>', unsafe_allow_html=True)
     for a in avisos:
         alerta(*a)
 

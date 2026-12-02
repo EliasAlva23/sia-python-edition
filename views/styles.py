@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import math
 import re
 from functools import lru_cache
 from html import escape
@@ -472,6 +473,13 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) [data-testid="stElementContainer"],
 .st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) [data-testid="stMarkdown"],
 .st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) [data-testid="stMarkdownContainer"] {{ height: 100%; }}
+/* La mitad visual llena siempre todo el alto de la tarjeta (también con el aviso de «Cerraste sesión»): cada
+   contenedor entre la columna y el panel —incluidos los internos sin nombre— se estira como columna flexible. */
+.st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) {{ display: flex !important; flex-direction: column; }}
+.st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) div:has(.sia-login-marca) {{
+  display: flex !important; flex-direction: column; flex: 1 1 auto; height: auto !important; min-height: 0; }}
+.st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
+.st-key-sia_login .sia-login-marca {{ flex: 1 1 auto; height: auto; }}
 .st-key-sia_login_form {{ padding: 2.2rem clamp(1.4rem, 4vw, 3.4rem) 2.4rem; gap: .75rem; }}
 
 .sia-login-marca {{ position: relative; overflow: hidden; isolation: isolate; height: 100%; min-height: 0; color: #fff;
@@ -651,6 +659,33 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-tabla tbody td {{ transition: background-color .15s ease; }}
 .sia-tabla tbody tr:hover td {{ background: color-mix(in srgb, var(--primary) 7%, transparent); }}
 .sia-tabla .sia-vacio {{ color: var(--muted); }}
+/* Situación por materia (Alumno): tarjeta limpia con barra de asistencia y marcas de los umbrales. */
+.sia-materias {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: .85rem;
+  margin-bottom: 1.2rem; }}
+.sia-materia {{ --tono: var(--muted); min-width: 0; display: flex; flex-direction: column; gap: .55rem;
+  padding: 1rem 1.1rem 1.05rem; background: var(--surface); border: 1px solid var(--border);
+  border-top: 4px solid var(--tono); border-radius: var(--radio, 14px); box-shadow: 0 1px 2px rgba(20, 32, 51, .06); }}
+.sia-materia .cab {{ display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; }}
+.sia-materia .cab b {{ color: var(--ink); font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }}
+.sia-condicion {{ flex: 0 0 auto; padding: .12rem .6rem; border-radius: 999px; font-size: .8rem; font-weight: 700;
+  color: var(--tono); background: color-mix(in srgb, var(--tono) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tono) 40%, transparent); }}
+.sia-materia .cifra {{ display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }}
+.sia-materia .cifra strong {{ font-size: 1.85rem; font-weight: 800; line-height: 1; color: var(--ink);
+  letter-spacing: -.02em; }}
+.sia-materia .cifra span {{ color: var(--muted); font-size: .9rem; }}
+.sia-materia .riel {{ position: relative; height: 12px; border-radius: 999px; margin: .35rem 0 .1rem;
+  background: var(--track); }}
+.sia-materia .relleno {{ height: 100%; border-radius: inherit; background: var(--tono); }}
+.sia-materia .riel .umbral {{ position: absolute; top: -5px; bottom: -5px; width: 0; transform: translateX(-1px);
+  border-left: 2px solid var(--ink-2, var(--ink)); }}
+.sia-materia .riel .umbral.promo {{ border-left-style: dashed; }}
+.sia-materia .leyenda {{ display: flex; flex-wrap: wrap; gap: .3rem 1rem; color: var(--muted); font-size: .82rem; }}
+.sia-materia .leyenda span {{ display: inline-flex; align-items: center; gap: .35rem; }}
+.sia-materia .leyenda .umbral {{ display: inline-block; height: .9rem; border-left: 2px solid var(--ink-2, var(--ink)); }}
+.sia-materia .leyenda .umbral.promo {{ border-left-style: dashed; }}
+.sia-materia .pie {{ color: var(--ink-2, var(--ink)); font-size: .88rem; padding-top: .45rem; border-top: 1px solid var(--border); }}
+.sia-materia.sin-datos .cifra strong {{ color: var(--muted); }}
 .sia-mini-barra {{ height: 4px; border-radius: 2px; background: var(--surface-2); margin-top: .3rem; overflow: hidden; max-width: 140px; }}
 .sia-mini-barra > div {{ height: 100%; background: var(--tono); }}
 .sia-estado {{ display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; }}
@@ -733,6 +768,24 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
 /* stToolbar: oculto con visibility porque contiene el botón ">>" de la barra lateral en celulares. */
 [data-testid="stToolbar"] { visibility: hidden !important; }
 [data-testid="stExpandSidebarButton"] { visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; }
+/* Barra lateral oculta: el botón «>>» queda fijo arriba a la izquierda. Se le reserva su lugar para que no tape
+   títulos ni controles (en escritorio también al costado, así el contenido nunca pasa por debajo al desplazarse). */
+.stApp:has([data-testid="stExpandSidebarButton"]) .block-container:not(:has(.st-key-sia_login)) {
+  padding-top: 4rem !important; }
+@media (min-width: 769px) {
+  .stApp:has([data-testid="stExpandSidebarButton"]) .block-container:not(:has(.st-key-sia_login)) {
+    padding-left: max(clamp(1rem, 3vw, 2.6rem), 4.4rem) !important;
+    padding-right: max(clamp(1rem, 3vw, 2.6rem), 1.6rem) !important; }
+}
+@media (max-width: 768px) {
+  .stApp:has([data-testid="stExpandSidebarButton"]) .block-container:not(:has(.st-key-sia_login)) {
+    padding-top: 3.9rem !important; }
+  /* En celular no se resta ancho: el botón va sobre una franja superior sólida y el contenido pasa por debajo. */
+  .stApp:has([data-testid="stExpandSidebarButton"]):not(:has(.st-key-sia_login)) header[data-testid="stHeader"]::before {
+    content: ""; visibility: visible; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: color-mix(in srgb, var(--bg) 90%, transparent); border-bottom: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+}
 /* Ayudas fijas de Streamlit en inglés («Press Enter to submit form») y el bloque del traductor de la interfaz. */
 [data-testid="InputInstructions"], .st-key-sia_idioma, .st-key-sia_cookies { display: none !important; }
 /* Alerta de riesgo de regularidad (panel docente): roja cuando hay alumnos en riesgo. */
@@ -924,13 +977,41 @@ def kpi_grid(items: list[tuple]) -> None:
     st.markdown(f'<div class="sia-grid">{"".join(_kpi_html(*i) for i in items)}</div>', unsafe_allow_html=True)
 
 
-def tarjeta_progreso(titulo: str, valor: str, detalle: str, pct: float, tono: str) -> str:
-    """Tarjeta circular de una materia: el anillo muestra el porcentaje de asistencia."""
-    color = TONOS.get(tono) if tono in ("rojo", "ambar", "verde") else None
-    centro = f"{pct:.0f}%" if valor != "—" else "—"
-    return (f'<div class="sia-card sia-kpi">{anillo_html(centro, pct if valor != "—" else None, color)}'
-            f'<div class="label">{escape(titulo)}</div><div class="sub">{escape(valor if valor != "—" else detalle)}'
-            f'{"<br>" + escape(detalle) if valor != "—" else ""}</div></div>')
+def tarjeta_materia(nombre: str, pct: float | None, presentes: int, total: int, umbral: float,
+                    promocion: float, condicion: str | None = None) -> str:
+    """Tarjeta de una materia: barra de asistencia con las marcas de regularidad y de promoción.
+
+    Muestra la condición, el porcentaje y cuánto falta para el siguiente umbral, sin anillos."""
+    if pct is None or total == 0:
+        return (f'<div class="sia-materia sin-datos"><div class="cab"><b>{escape(nombre)}</b></div>'
+                '<div class="cifra"><strong>—</strong><span>Sin clases todavía</span></div>'
+                '<div class="riel"></div><div class="pie">Cuando se dicte la primera clase vas a ver tu avance acá.</div></div>')
+    pct = max(0.0, min(100.0, pct))
+    color = COLORES_CONDICION.get(condicion or "", TONOS["azul"])
+    def faltan(meta: float) -> str:
+        puntos = max(1, math.ceil(meta - pct))
+        return f"{puntos} punto{'s' if puntos != 1 else ''}"
+
+    if pct >= promocion:
+        pie = "Estás en condición de promocionar. ¡Seguí así!"
+    elif pct >= umbral:
+        pie = f"Te falta{'n' if math.ceil(promocion - pct) > 1 else ''} {faltan(promocion)} para promocionar."
+    else:
+        pie = f"Te falta{'n' if math.ceil(umbral - pct) > 1 else ''} {faltan(umbral)} para regularizar."
+    etiqueta = (f"{nombre}: {pct:.0f}% de asistencia, {condicion}. Regulariza con {umbral:.0f}% "
+                f"y promociona con {promocion:.0f}%.")
+    return (
+        f'<div class="sia-materia" style="--tono:{color}">'
+        f'<div class="cab"><b>{escape(nombre)}</b><span class="sia-condicion">{escape(condicion or "")}</span></div>'
+        f'<div class="cifra"><strong>{pct:.0f}%</strong><span>{presentes} de {total} clases</span></div>'
+        f'<div class="riel" role="img" aria-label="{escape(etiqueta)}">'
+        f'<div class="relleno" style="width:{pct:.1f}%"></div>'
+        f'<i class="umbral" style="left:{umbral:.1f}%" title="Regulariza {umbral:.0f}%"></i>'
+        f'<i class="umbral promo" style="left:{promocion:.1f}%" title="Promociona {promocion:.0f}%"></i></div>'
+        f'<div class="leyenda"><span><i class="umbral"></i>Regulariza {umbral:.0f}%</span>'
+        f'<span><i class="umbral promo"></i>Promociona {promocion:.0f}%</span></div>'
+        f'<div class="pie">{escape(pie)}</div></div>'
+    )
 
 
 def chips(items: list[str]) -> str:
