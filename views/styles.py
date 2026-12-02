@@ -904,6 +904,29 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
 .sia-aviso-drive b { font-weight: 700; }
 /* Justificativos: la fila de títulos sobra en celulares (cada fila ya se apila como tarjeta). */
 @media (max-width: 640px) { [class*="st-key-sia_jus_cab_"] { display: none !important; } }
+/* Código para unirse a la materia: etiqueta arriba y código grande, centrado bajo el QR. */
+.sia-codigo-union { display: flex; flex-direction: column; align-items: center; gap: .1rem; margin: -.2rem 0 .5rem; text-align: center; }
+.sia-codigo-union span { font-size: .8rem; opacity: .75; }
+.sia-codigo-union b { font-size: 1.25rem; letter-spacing: .08em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* Filtros en píldoras: bajan de renglón en vez de quedar cortados en una fila con desplazamiento lateral. */
+[data-testid="stButtonGroup"] > div { flex-wrap: wrap !important; overflow-x: visible !important; row-gap: .4rem; }
+/* Control segmentado en pantallas angostas: si las opciones no entran en una fila, cada una ocupa su renglón
+   completo, con bordes redondeados y separación (en vez de dos mitades de distinto ancho pegadas). */
+@media (max-width: 640px) {
+  [data-testid="stButtonGroup"] > div:has(> button[data-variant="segmented_control"]) { gap: .4rem; }
+  [data-testid="stButtonGroup"] button[data-variant="segmented_control"] { flex: 1 1 auto; border-radius: 10px !important;
+    border-width: 1px !important; }
+}
+/* La barra de herramientas de las tablas (ver, descargar, buscar) se ubica arriba de la tabla: se le deja lugar
+   para que no tape el control anterior (en pantallas táctiles queda siempre visible). */
+.stElementContainer:has(> [data-testid="stDataFrame"]), .stElementContainer:has(> div > [data-testid="stDataFrame"]) {
+  margin-top: 1.5rem; }
+/* Aviso de riesgo del docente: en celular, botón compacto a la derecha y no una franja a todo el ancho. */
+@media (max-width: 640px) {
+  .st-key-sia_alerta_riesgo, .st-key-sia_alerta_ok { display: flex !important; justify-content: flex-end; }
+  .st-key-sia_alerta_riesgo [data-testid="stPopover"], .st-key-sia_alerta_ok [data-testid="stPopover"],
+  .st-key-sia_alerta_riesgo button, .st-key-sia_alerta_ok button { width: auto !important; }
+}
 """
 
 SELECTORES_FLOTANTES_CLOUD = ", ".join([

@@ -73,6 +73,29 @@ _SCRIPT = """
       doc.__siaObservador.observe(doc.documentElement, {childList: true, subtree: true});
     }
   }
+  function cerrarBarraEnCelular(doc) {
+    // Streamlit recuerda en el navegador si la barra lateral quedó abierta (aunque haya sido en una pantalla
+    // grande): en el celular taparía el panel apenas se ingresa. Se cierra la primera vez que aparece en cada
+    // carga de página; después se respeta lo que haga la persona.
+    if (doc.__siaBarraMovil || !window.MutationObserver) return;
+    doc.__siaBarraMovil = true;
+    var vista = doc.defaultView || window;
+    var hecho = false;
+    function revisar() {
+      if (hecho) return;
+      var barra = doc.querySelector("[data-testid='stSidebar']");
+      if (!barra) return;
+      hecho = true;
+      if (vista.innerWidth > 768 || barra.getAttribute("aria-expanded") !== "true") return;
+      var boton = doc.querySelector("[data-testid='stSidebarCollapseButton'] button");
+      if (boton) boton.click();
+    }
+    revisar();
+    if (!hecho) {
+      var obs = new MutationObserver(function () { revisar(); if (hecho) obs.disconnect(); });
+      obs.observe(doc.body || doc.documentElement, {childList: true, subtree: true});
+    }
+  }
   // Documento de la app: el actual, o el padre si este script corre en el iframe de respaldo (srcdoc).
   var doc = document;
   try { if (location.protocol === "about:" && window.parent) doc = window.parent.document; } catch (e) {}
@@ -80,6 +103,7 @@ _SCRIPT = """
   var ruta = doc.location.origin + doc.location.pathname.replace(/[^\\/]*$/, "");
   var base = new URL("app/static/", ruta).href;
   aplicar(doc, base);
+  cerrarBarraEnCelular(doc);
   try {
     // Página contenedora de Streamlit Cloud (mismo dominio): ahí están "Manage app" y el distintivo.
     if (window.top && window.top.document !== doc) {

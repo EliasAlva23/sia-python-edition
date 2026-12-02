@@ -70,7 +70,7 @@ def render(docente: Docente, lateral=None) -> None:
         st.markdown('<div class="sia-lateral-titulo">Trabajando en</div>', unsafe_allow_html=True)
     materias = _filtrar_por_carrera(materias_activas, carreras, lateral)
     materia = _selector_materia(materias, lateral)
-    titulo, aviso = st.columns([10, 1.3], vertical_alignment="center")
+    titulo, aviso = st.columns([10, 2.2], vertical_alignment="center")
     with titulo:
         encabezado("Panel docente", " · ".join(n for _, n in carreras) or "Tus materias, tus clases y la asistencia")
     with aviso:
@@ -151,7 +151,7 @@ def _riesgo_materia(materia: Materia) -> pd.DataFrame:
 def _alerta_riesgo(materias: list[Materia]) -> None:
     """Ícono de alerta arriba a la derecha: al tocarlo muestra quiénes pueden perder la regularidad."""
     items = [(f.alumno, m.nombre, f.motivos) for m in materias for f in _riesgo_materia(m).itertuples()]
-    etiqueta = str(len(items)) if items else ""
+    etiqueta = f"{len(items)} en riesgo" if items else ""
     icono = ":material/warning:" if items else ":material/notifications:"
     # Con alumnos en riesgo el ícono va en rojo (ver .st-key-sia_alerta_riesgo en views/styles.py).
     with st.popover(etiqueta, icon=icono, help="Riesgo de regularidad de tus alumnos", width="stretch",

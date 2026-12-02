@@ -450,6 +450,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios (lower(email));
 """
 
 
+def _cerrar_api_publica(conn) -> None:
+    """Supabase expone el esquema `public` por su API REST con la clave pública (roles anon y authenticated).
+
+    SIA solo accede con su propia conexión (la dueña de las tablas, que no está sujeta a RLS), así que se activa
+    RLS sin políticas y se quitan los permisos de esos roles: por la API no se puede leer ni escribir nada."""
+    for tabla in TABLAS:
+        conn.executescript(f"ALTER TABLE {tabla} ENABLE ROW LEVEL SECURITY")
+    conn.executescript("""
+DO $$
+DECLARE rol text;
+BEGIN
+    FOREACH rol IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = rol) THEN
+            EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM %I', current_schema(), rol);
+            EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM %I', current_schema(), rol);
+        END IF;
+    END LOOP;
+END $$""")
+
+
 def _init_postgres() -> None:
     from core import postgres
 
@@ -460,6 +480,7 @@ def _init_postgres() -> None:
             for columna, definicion in columnas.items():
                 conn.executescript(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {postgres.ddl(definicion)}")
         conn.executescript(INDICES + _INDICES_POSTGRES)
+        _cerrar_api_publica(conn)
         _institucion_inicial(conn)
         conn.execute(
             """INSERT INTO config (clave, valor) VALUES ('schema_version', ?)
