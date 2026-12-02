@@ -12,6 +12,7 @@ from html import escape
 import streamlit as st
 
 from core import correo, respaldo
+from core.database import usa_postgres
 from core.drive import drive_configurado
 from models import actividad
 from models.persona import Persona
@@ -26,8 +27,20 @@ def _fecha(iso: str) -> str:
         return iso or ""
 
 
-def _estado_servicios(es_admin: bool) -> None:
+def _estado_datos() -> tuple[str, str, str, str]:
+    if usa_postgres():
+        return ("Base de datos", "PostgreSQL", "Base externa permanente: los reinicios de la nube no borran nada.",
+                "verde")
     ultimo = respaldo.ESTADO.get("ultimo_respaldo")
+    if respaldo.activo():
+        return ("Respaldo de datos", "Activo",
+                f"Último: {datetime.fromtimestamp(ultimo):%d/%m %H:%M}." if ultimo else "Se sube solo cuando hay cambios.",
+                "verde")
+    return ("Respaldo de datos", "Inactivo", "Sin Drive ni PostgreSQL, un reinicio de la nube borra los datos nuevos.",
+            "rojo")
+
+
+def _estado_servicios(es_admin: bool) -> None:
     servicios = [
         ("Correo", "Envío real" if correo.correo_configurado() else "Modo demostración",
          "SMTP configurado." if correo.correo_configurado() else "Los correos quedan en la bandeja de salida, abajo.",
@@ -36,10 +49,7 @@ def _estado_servicios(es_admin: bool) -> None:
          "Reportes y respaldo en la carpeta institucional." if drive_configurado()
          else "En la demo los envíos se simulan y quedan registrados.",
          "verde" if drive_configurado() else "ambar"),
-        ("Respaldo de datos", "Activo" if respaldo.activo() else "Inactivo",
-         (f"Último: {datetime.fromtimestamp(ultimo):%d/%m %H:%M}." if ultimo else "Se sube solo cuando hay cambios.")
-         if respaldo.activo() else "Sin Drive, un reinicio de la nube borra los datos nuevos.",
-         "verde" if respaldo.activo() else "rojo"),
+        _estado_datos(),
     ]
     st.markdown('<div class="sia-servicios">' + "".join(
         f'<div class="sia-servicio {tono}"><b>{escape(nombre)}</b><strong>{escape(valor)}</strong>'
@@ -49,7 +59,7 @@ def _estado_servicios(es_admin: bool) -> None:
         st.caption(respaldo.ESTADO["restaurado"])
     if respaldo.ESTADO.get("ultimo_error") and es_admin:
         st.warning(f"Último problema con el respaldo: {respaldo.ESTADO['ultimo_error']}")
-    if not (correo.correo_configurado() and drive_configurado()):
+    if not (correo.correo_configurado() and drive_configurado() and usa_postgres()):
         with st.expander("¿Cómo se activan el correo real y Google Drive?", icon=":material/help:"):
             st.markdown(
                 "Quien administra la app carga estos datos en **Streamlit Cloud → la app → Settings → Secrets** "
@@ -59,8 +69,10 @@ def _estado_servicios(es_admin: bool) -> None:
                 "contraseña normal).\n"
                 "- **Google Drive:** `SIA_DRIVE_FOLDER_ID` y las credenciales (`SIA_DRIVE_CLIENT_ID`, "
                 "`SIA_DRIVE_CLIENT_SECRET`, `SIA_DRIVE_REFRESH_TOKEN`, que se obtienen una vez con "
-                "`python scripts/drive_autorizar.py`). Con Drive conectado se activa también el **respaldo "
-                "automático** de la base, que evita perder datos cuando la nube reinicia la app.")
+                "`python scripts/drive_autorizar.py`).\n"
+                "- **Datos permanentes:** `SIA_DATABASE_URL` con la cadena de conexión de PostgreSQL (por ejemplo, "
+                "Supabase). Sin ella, la base es un archivo que la nube borra al reiniciar la app; con Drive conectado "
+                "se activa un **respaldo automático** de ese archivo como alternativa.")
 
 
 def _acciones(persona: Persona, institucion_id: int | None, es_admin: bool) -> None:
@@ -76,7 +88,7 @@ def _acciones(persona: Persona, institucion_id: int | None, es_admin: bool) -> N
             (st.success if resultado.ok and not resultado.simulado else st.info if resultado.ok else st.error)(
                 resultado.mensaje)
     with c2:
-        if es_admin and st.button("Respaldar los datos ahora", key="act_respaldo", icon=":material/cloud_upload:",
+        if es_admin and not usa_postgres() and st.button("Respaldar los datos ahora", key="act_respaldo", icon=":material/cloud_upload:",
                                   width="stretch", disabled=not respaldo.activo(),
                                   help="Sube ya mismo una copia de la base a Google Drive."):
             ok, mensaje = respaldo.respaldar_ahora()

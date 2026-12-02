@@ -217,9 +217,8 @@ def test_migracion_agrega_columna_a_bases_anteriores(db):
         conn.execute("UPDATE config SET valor = '4' WHERE clave = 'schema_version'")
     assert not database.esquema_al_dia()
     database.asegurar_esquema()
-    with get_connection() as conn:
-        columnas = {c["name"] for c in conn.execute("PRAGMA table_info(usuarios)")}
-        tablas = {t["name"] for t in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    columnas = database.columnas_de("usuarios")
+    tablas = set(database.tablas_existentes())
     assert "debe_cambiar_password" in columnas and "invitaciones" in tablas
 
 

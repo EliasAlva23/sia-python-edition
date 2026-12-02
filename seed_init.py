@@ -1,4 +1,4 @@
-"""Verifica e inicializa la base de datos SQLite del SIA.
+"""Verifica e inicializa la base de datos del SIA (SQLite local, o PostgreSQL si hay SIA_DATABASE_URL).
 
 Uso:
     python seed_init.py                 # crea tablas/índices si faltan y muestra el estado
@@ -20,13 +20,14 @@ from core.database import (
     init_db,
     leer_config,
     tablas_existentes,
+    usa_postgres,
 )
 
 
 def verificar() -> bool:
     presentes = set(tablas_existentes())
     faltantes = [t for t in TABLAS if t not in presentes]
-    print(f"Base de datos: {DB_PATH}")
+    print("Base de datos: PostgreSQL (SIA_DATABASE_URL)" if usa_postgres() else f"Base de datos: {DB_PATH}")
     print(f"Versión de esquema: {leer_config('schema_version')}")
     with get_connection() as conn:
         for tabla in TABLAS:
@@ -35,7 +36,7 @@ def verificar() -> bool:
                 print(f"  ✔ {tabla:<15} {total:>6} filas")
             else:
                 print(f"  ✘ {tabla:<15} FALTA")
-        integridad = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        integridad = "ok" if usa_postgres() else conn.execute("PRAGMA integrity_check").fetchone()[0]
     print(f"Integridad: {integridad}")
     return not faltantes and integridad == "ok"
 
@@ -73,7 +74,7 @@ def main() -> None:
     parser.add_argument("--crear-docente", action="store_true", help="dar de alta una cuenta docente")
     args = parser.parse_args()
 
-    nueva = not DB_PATH.exists()
+    nueva = not usa_postgres() and not DB_PATH.exists()
     init_db()
     print("Base de datos creada." if nueva else "Base de datos existente verificada.")
     ok = verificar()

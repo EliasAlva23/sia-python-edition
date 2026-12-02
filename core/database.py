@@ -1,7 +1,11 @@
-"""Capa de persistencia SQLite (librería estándar `sqlite3`).
+"""Capa de persistencia: PostgreSQL en producción (Secret `SIA_DATABASE_URL`) o SQLite en local y en pruebas.
 
-Cada operación abre una conexión corta mediante `get_connection()`, lo que la hace segura frente a los
-múltiples hilos que usa Streamlit para atender sesiones.
+Cada operación usa una conexión corta mediante `get_connection()`, lo que la hace segura frente a los
+múltiples hilos que usa Streamlit para atender sesiones. Con PostgreSQL las conexiones salen de un pool y el SQL
+(escrito en el dialecto de SQLite) se traduce en `core/postgres.py`.
+
+Por qué PostgreSQL en la nube: en Streamlit Community Cloud el disco del contenedor es efímero y un archivo
+SQLite se borra en cada reinicio. Una base externa (por ejemplo, Supabase) conserva los datos siempre.
 
 Modelo multi-institución (SaaS): cada persona tiene UNA cuenta (DNI único) y roles por institución en
 `membresias` (un docente puede trabajar en dos institutos con la misma cuenta).
@@ -17,6 +21,36 @@ from pathlib import Path
 from typing import Iterator
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def url_postgres() -> str | None:
+    """Cadena de conexión de PostgreSQL (variable de entorno o Secret `SIA_DATABASE_URL`), o None para SQLite."""
+    valor = os.environ.get("SIA_DATABASE_URL")
+    if valor:
+        return valor.strip()
+    try:
+        import streamlit as st
+
+        if "SIA_DATABASE_URL" in st.secrets:
+            return str(st.secrets["SIA_DATABASE_URL"]).strip() or None
+    except Exception:  # sin Secrets (pruebas, scripts): SQLite
+        pass
+    return None
+
+
+def usa_postgres() -> bool:
+    return bool(url_postgres())
+
+
+def identificador_base() -> str:
+    """Identifica la base en uso (para cachés por base), sin exponer la contraseña de la cadena de conexión."""
+    url = url_postgres()
+    if url:
+        import hashlib
+
+        return "pg:" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    return str(DB_PATH)
+
 DB_PATH = Path(os.environ.get("SIA_DB_PATH", BASE_DIR / "database.db"))
 SCHEMA_VERSION = "9"
 ROLES = ("estudiante", "docente", "preceptor", "directivo")
@@ -112,17 +146,6 @@ CREATE TABLE IF NOT EXISTS preceptor_carreras (
     PRIMARY KEY (usuario_id, carrera_id)
 );
 
-CREATE TABLE IF NOT EXISTS asistencia_docente (
-    id INTEGER PRIMARY KEY,
-    institucion_id INTEGER NOT NULL REFERENCES instituciones(id) ON DELETE CASCADE,
-    docente_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    materia_id INTEGER REFERENCES materias(id) ON DELETE CASCADE,
-    fecha TEXT NOT NULL,
-    estado TEXT NOT NULL CHECK (estado IN ('presente', 'tarde', 'justificado', 'ausente')),
-    registrado_por INTEGER NOT NULL REFERENCES usuarios(id),
-    registrado_en TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS materias (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre           TEXT NOT NULL,
@@ -164,6 +187,17 @@ CREATE TABLE IF NOT EXISTS clases (
 );
 
 {_ASISTENCIAS};
+
+CREATE TABLE IF NOT EXISTS asistencia_docente (
+    id INTEGER PRIMARY KEY,
+    institucion_id INTEGER NOT NULL REFERENCES instituciones(id) ON DELETE CASCADE,
+    docente_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    materia_id INTEGER REFERENCES materias(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (estado IN ('presente', 'tarde', 'justificado', 'ausente')),
+    registrado_por INTEGER NOT NULL REFERENCES usuarios(id),
+    registrado_en TEXT NOT NULL
+);
 
 -- Justificativos de inasistencia: los carga el alumno (o Preceptoría) y los aprueba Preceptoría o el docente.
 CREATE TABLE IF NOT EXISTS justificativos (
@@ -303,10 +337,31 @@ def _connect() -> sqlite3.Connection:
 CAMBIOS_SIN_RESPALDAR = threading.Event()
 
 
+def _conexion():
+    url = url_postgres()
+    if url:
+        from core import postgres
+
+        return postgres.conectar(url)
+    return _connect()
+
+
+def errores_integridad() -> tuple[type[Exception], ...]:
+    """Excepciones de restricción violada (UNIQUE, FOREIGN KEY, CHECK) de ambos motores."""
+    try:
+        from core.postgres import ErrorIntegridad
+    except ImportError:  # psycopg no instalado: solo SQLite
+        return (sqlite3.IntegrityError,)
+    return (sqlite3.IntegrityError, ErrorIntegridad)
+
+
+ERRORES_INTEGRIDAD = errores_integridad()
+
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     """Conexión transaccional: commit al salir, rollback ante excepción."""
-    conn = _connect()
+    conn = _conexion()
     try:
         yield conn
         conn.commit()
@@ -390,8 +445,34 @@ def _institucion_inicial(conn: sqlite3.Connection) -> None:
     )
 
 
+_INDICES_POSTGRES = """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios (lower(email));
+"""
+
+
+def _init_postgres() -> None:
+    from core import postgres
+
+    with get_connection() as conn:
+        conn.execute(f"SELECT pg_advisory_xact_lock({postgres.CLAVE_BLOQUEO_ESQUEMA})")  # una sola réplica migra
+        conn.executescript(postgres.ddl(SCHEMA))
+        for tabla, columnas in _MIGRACIONES.items():
+            for columna, definicion in columnas.items():
+                conn.executescript(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {postgres.ddl(definicion)}")
+        conn.executescript(INDICES + _INDICES_POSTGRES)
+        _institucion_inicial(conn)
+        conn.execute(
+            """INSERT INTO config (clave, valor) VALUES ('schema_version', ?)
+               ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor""",
+            (SCHEMA_VERSION,),
+        )
+
+
 def init_db() -> None:
     """Crea las tablas, aplica migraciones e índices (idempotente)."""
+    if usa_postgres():
+        _init_postgres()
+        return
     with get_connection() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
     _migrar_checks()
@@ -414,11 +495,11 @@ _TABLAS_CLAVE = ("instituciones", "membresias", "sesiones", "config", "preceptor
 
 def esquema_al_dia() -> bool:
     """True si la base existe, tiene las tablas de la versión actual y su schema_version coincide."""
-    if not DB_PATH.exists():
+    if not usa_postgres() and not DB_PATH.exists():
         return False
     try:
         with get_connection() as conn:
-            presentes = {f["name"] for f in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            presentes = set(_nombres_de_tablas(conn))
             if not set(_TABLAS_CLAVE) <= presentes:
                 return False
             fila = conn.execute("SELECT valor FROM config WHERE clave = 'schema_version'").fetchone()
@@ -426,6 +507,10 @@ def esquema_al_dia() -> bool:
                 conn.execute("SELECT 1 FROM instituciones LIMIT 1").fetchone() is not None
     except sqlite3.DatabaseError:
         return False
+    except Exception as exc:  # PostgreSQL: tabla inexistente → hay que migrar; otros errores se propagan
+        if type(exc).__name__ in ("UndefinedTable", "UndefinedColumn"):
+            return False
+        raise
 
 
 def asegurar_esquema() -> None:
@@ -442,12 +527,28 @@ def asegurar_esquema() -> None:
             init_db()
 
 
+def _nombres_de_tablas(conn) -> list[str]:
+    if usa_postgres():
+        filas = conn.execute("SELECT table_name AS name FROM information_schema.tables "
+                             "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'").fetchall()
+    else:
+        filas = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall()
+    return sorted(f["name"] for f in filas)
+
+
 def tablas_existentes() -> list[str]:
     with get_connection() as conn:
-        filas = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
-    return sorted(f["name"] for f in filas)
+        return _nombres_de_tablas(conn)
+
+
+def columnas_de(tabla: str) -> set[str]:
+    with get_connection() as conn:
+        if usa_postgres():
+            filas = conn.execute("SELECT column_name AS name FROM information_schema.columns "
+                                 "WHERE table_schema = current_schema() AND table_name = ?", (tabla,)).fetchall()
+        else:
+            filas = conn.execute(f"PRAGMA table_info({tabla})").fetchall()
+    return {f["name"] for f in filas}
 
 
 def leer_config(clave: str) -> str | None:

@@ -8,7 +8,7 @@ from contextlib import nullcontext
 from datetime import timedelta
 
 from core import security
-from core.database import get_connection
+from core.database import ERRORES_INTEGRIDAD, get_connection
 from core.tiempo import ahora, ahora_iso
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -248,7 +248,7 @@ class RepositorioPersonas:
                     ),
                 )
                 persona._asignar_id(cur.lastrowid)
-        except sqlite3.IntegrityError as exc:
+        except ERRORES_INTEGRIDAD as exc:
             raise ValueError("Ya existe un usuario con ese DNI o email.") from exc
         return persona
 
@@ -275,7 +275,7 @@ class RepositorioPersonas:
         if "@" in identificador:
             with get_connection() as conn:
                 fila = conn.execute(
-                    "SELECT * FROM usuarios WHERE email = ? AND activo = 1", (identificador,)
+                    "SELECT * FROM usuarios WHERE lower(email) = lower(?) AND activo = 1", (identificador,)
                 ).fetchone()
             return cls._desde_fila(fila) if fila else None
         return cls.por_dni(identificador)

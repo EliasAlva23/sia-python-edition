@@ -12,3 +12,4 @@ fpdf2>=2.8
 openpyxl>=3.1
 google-auth>=2.30
 requests>=2.31
+psycopg[binary]>=3.2

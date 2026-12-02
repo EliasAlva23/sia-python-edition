@@ -68,7 +68,7 @@ def _crear(conn, persona_id, institucion_id, materia_id, desde, hasta, motivo, c
             raise ValueError("Elegí un alumno inscripto en la institución y en la materia indicada.")
     else:
         raise ValueError("Rol de justificativo inválido.")
-    misma_materia = "(materia_id IS NULL OR ? IS NULL OR materia_id = ?)"
+    misma_materia = "(materia_id IS NULL OR CAST(? AS INTEGER) IS NULL OR materia_id = ?)"
     repetido = conn.execute(
         f"""SELECT 1 FROM justificativos
            WHERE institucion_id = ? AND estudiante_id = ? AND rol = ? AND estado <> 'rechazado'
@@ -92,7 +92,7 @@ def _crear(conn, persona_id, institucion_id, materia_id, desde, hasta, motivo, c
                archivo, archivo_nombre, archivo_mime, creado_por, creado_en, rol)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (persona_id, institucion_id, materia_id, desde.isoformat(), hasta.isoformat(), limpiar(motivo, 400),
-         sqlite3.Binary(archivo[1]) if archivo else None, limpiar(archivo[0], 150) if archivo else None,
+         bytes(archivo[1]) if archivo else None, limpiar(archivo[0], 150) if archivo else None,
          archivo[2] if archivo else None, creado_por, ahora_iso(), rol),
     )
     return cur.lastrowid
@@ -107,7 +107,8 @@ def _aplicar(conn: sqlite3.Connection, fila: sqlite3.Row, resuelto_por: int) -> 
             """INSERT INTO asistencia_docente
                (institucion_id, docente_id, materia_id, fecha, estado, registrado_por, registrado_en)
                VALUES (?, ?, ?, ?, 'justificado', ?, ?)
-               ON CONFLICT DO UPDATE SET estado = excluded.estado, registrado_por = excluded.registrado_por,
+               ON CONFLICT (institucion_id, docente_id, fecha, COALESCE(materia_id, 0))
+               DO UPDATE SET estado = excluded.estado, registrado_por = excluded.registrado_por,
                    registrado_en = excluded.registrado_en WHERE asistencia_docente.estado = 'ausente'""",
             [(fila["institucion_id"], fila["estudiante_id"], fila["materia_id"],
               (desde + timedelta(days=n)).isoformat(), resuelto_por, ahora_iso())

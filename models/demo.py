@@ -86,7 +86,7 @@ def asegurar_demo() -> None:
         return
     import core.database as database  # se lee en cada llamada: la ruta puede cambiar (pruebas)
 
-    clave_base = str(database.DB_PATH)
+    clave_base = database.identificador_base()
     if clave_base in _listo_para:
         return
     with _LOCK:

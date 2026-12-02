@@ -9,7 +9,7 @@ from datetime import date
 import pandas as pd
 
 from core import security
-from core.database import get_connection
+from core.database import ERRORES_INTEGRIDAD, get_connection
 from core.tiempo import ahora_iso, hoy
 from core.validaciones import (
     DIAS_SEMANA,
@@ -258,7 +258,7 @@ class Materia:
                          ahora_iso(), institucion_id, d["carrera_id"], d["umbral_promocion"]),
                     )
                 return cls.obtener(cur.lastrowid)
-            except sqlite3.IntegrityError:
+            except ERRORES_INTEGRIDAD:
                 continue
         raise RuntimeError("No se pudo generar un código de clase único.")
 
@@ -362,7 +362,7 @@ class Materia:
                 """INSERT INTO materia_programas (materia_id, nombre, contenido, subido_en) VALUES (?, ?, ?, ?)
                    ON CONFLICT (materia_id) DO UPDATE SET nombre = excluded.nombre,
                        contenido = excluded.contenido, subido_en = excluded.subido_en""",
-                (self._id, limpiar(nombre, 150), sqlite3.Binary(contenido), ahora_iso()),
+                (self._id, limpiar(nombre, 150), bytes(contenido), ahora_iso()),
             )
 
     def programa(self) -> tuple[str, bytes] | None:
@@ -390,7 +390,7 @@ class Materia:
                     conn.execute("UPDATE materias SET codigo_clase = ? WHERE id = ?", (codigo, self._id))
                 self._codigo_clase = codigo
                 return codigo
-            except sqlite3.IntegrityError:
+            except ERRORES_INTEGRIDAD:
                 continue
         raise RuntimeError("No se pudo regenerar el código.")
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from core.database import ROLES, get_connection, guardar_config, leer_config
+from core.database import ERRORES_INTEGRIDAD, ROLES, get_connection, guardar_config, leer_config
 from core.security import config_valor
 from core.tiempo import ahora_iso
 from core.validaciones import capitalizar_titulo, limpiar
@@ -113,7 +113,7 @@ class Institucion:
                      float(datos["umbral_promocion"]), int(datos["tolerancia_tarde"]),
                      (datos.get("codigo_docente") or "").strip(), ahora_iso()),
                 )
-        except sqlite3.IntegrityError as exc:
+        except ERRORES_INTEGRIDAD as exc:
             raise ValueError("Ya existe una institución con ese identificador de enlace.") from exc
         return cls.obtener(cur.lastrowid)
 
@@ -134,7 +134,7 @@ class Institucion:
                      int(completos["tolerancia_tarde"]), (completos.get("codigo_docente") or "").strip(),
                      int(bool(completos["activa"])), self.id),
                 )
-        except sqlite3.IntegrityError as exc:
+        except ERRORES_INTEGRIDAD as exc:
             raise ValueError("Ya existe una institución con ese identificador de enlace.") from exc
         self.__dict__.update(Institucion.obtener(self.id).__dict__)
 
@@ -145,7 +145,7 @@ class Institucion:
             raise ValueError("El logo no puede superar 2 MB.")
         with get_connection() as conn:
             conn.execute("UPDATE instituciones SET logo = ?, logo_mime = ? WHERE id = ?",
-                         (sqlite3.Binary(contenido), mime, self.id))
+                         (bytes(contenido), mime, self.id))
 
     def aplicar_umbrales_a_materias(self) -> int:
         """Lleva los umbrales institucionales a todas las materias activas."""
@@ -176,7 +176,7 @@ class Institucion:
         try:
             with get_connection() as conn:
                 conn.execute("INSERT INTO carreras (institucion_id, nombre) VALUES (?, ?)", (self.id, nombre))
-        except sqlite3.IntegrityError as exc:
+        except ERRORES_INTEGRIDAD as exc:
             raise ValueError(f"La carrera «{nombre}» ya existe en la institución.") from exc
 
     def editar_carrera(self, carrera_id: int, nombre: str, activa: bool) -> None:

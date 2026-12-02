@@ -1,7 +1,13 @@
-"""Cada prueba usa una base SQLite nueva en una carpeta temporal (nunca la database.db real)."""
+"""Cada prueba usa una base nueva: SQLite en una carpeta temporal (nunca la database.db real) o, si se define
+SIA_TEST_DATABASE_URL, un esquema PostgreSQL vacío que se borra al terminar.
+
+    $env:SIA_TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres"; python -m pytest -q
+"""
 from __future__ import annotations
 
+import os
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -20,13 +26,41 @@ def db(tmp_path, monkeypatch):
     monkeypatch.delenv("SIA_DEMO_CLAVE", raising=False)
     monkeypatch.delenv("SIA_SUPERADMINS", raising=False)
     monkeypatch.delenv("SIA_SUPERADMIN_CLAVE_INICIAL", raising=False)
+    monkeypatch.delenv("SIA_DATABASE_URL", raising=False)
+    url_pg = os.environ.get("SIA_TEST_DATABASE_URL")
+    esquema = None
+    if url_pg:
+        esquema = _esquema_postgres(url_pg)
+        separador = "&" if "?" in url_pg else "?"
+        monkeypatch.setenv("SIA_DATABASE_URL", f"{url_pg}{separador}options=-csearch_path%3D{esquema}")
     import core.database as database
     import core.security as security
 
     monkeypatch.setattr(database, "DB_PATH", ruta)
     monkeypatch.setattr(security, "_secreto_cache", None)
     database.init_db()
-    return ruta
+    yield ruta
+    if esquema:
+        from core import postgres
+
+        postgres.POOL._cerrar_todas()
+        _borrar_esquema(url_pg, esquema)
+
+
+def _esquema_postgres(url: str) -> str:
+    import psycopg
+
+    nombre = "prueba_" + uuid.uuid4().hex[:12]
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute(f"CREATE SCHEMA {nombre}")
+    return nombre
+
+
+def _borrar_esquema(url: str, nombre: str) -> None:
+    import psycopg
+
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute(f"DROP SCHEMA IF EXISTS {nombre} CASCADE")
 
 
 @pytest.fixture

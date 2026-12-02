@@ -39,7 +39,9 @@ def intervalo() -> int:
 
 
 def activo() -> bool:
-    return drive.drive_configurado() and (config_valor("SIA_RESPALDO", "1") or "1") != "0"
+    """Solo para SQLite: con PostgreSQL (SIA_DATABASE_URL) los datos ya viven en una base externa permanente."""
+    return (not database.usa_postgres() and drive.drive_configurado()
+            and (config_valor("SIA_RESPALDO", "1") or "1") != "0")
 
 
 def restaurar_si_hace_falta() -> None:

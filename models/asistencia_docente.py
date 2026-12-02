@@ -37,7 +37,8 @@ def registrar(institucion_id: int, docente_id: int, materia_id: int | None, fech
             """INSERT INTO asistencia_docente
                (institucion_id, docente_id, materia_id, fecha, estado, registrado_por, registrado_en)
                VALUES (?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT DO UPDATE SET estado = excluded.estado, registrado_por = excluded.registrado_por,
+               ON CONFLICT (institucion_id, docente_id, fecha, COALESCE(materia_id, 0))
+               DO UPDATE SET estado = excluded.estado, registrado_por = excluded.registrado_por,
                    registrado_en = excluded.registrado_en""",
             (institucion_id, docente_id, materia_id, fecha.isoformat(), estado, preceptor_id, ahora_iso()),
         )
