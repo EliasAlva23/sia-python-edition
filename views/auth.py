@@ -206,7 +206,7 @@ def render_acceso() -> None:
             if st.session_state.get("_login_perfiles"):
                 _elegir_perfil()
                 return
-            titulo_login("Iniciar sesión", "Ingresá con tu DNI (o tu email) y tu contraseña.")
+            titulo_login("Iniciar sesión", "Ingresá con tu DNI (o tu correo) y tu contraseña.")
             if pendiente:
                 accion = "registrar tu presente" if pendiente["tipo"] == "asistencia" else "inscribirte en la materia"
                 aviso(f"<b>{escape(pendiente['descripcion'])}</b><br>Ingresá y vamos a {accion} automáticamente.")

@@ -316,8 +316,15 @@ def _tab_historial(materias: list[Materia], df: pd.DataFrame, estudiante: Estudi
     serie = df.sort_values("fecha").copy()
     serie["acumulado"] = serie.groupby("materia")["presente"].transform(lambda s: s.expanding().mean() * 100)
     serie["fecha"] = pd.to_datetime(serie["fecha"])
-    graficos.tendencia(serie, "fecha", "acumulado", "materia" if serie["materia"].nunique() > 1 else None,
-                       min(m.umbral for m in materias), "Evolución de tu asistencia acumulada")
+    g1, g2 = st.columns([1.5, 1])
+    with g1:
+        graficos.tendencia(serie, "fecha", "acumulado", "materia" if serie["materia"].nunique() > 1 else None,
+                           min(m.umbral for m in materias), "Evolución de tu asistencia acumulada")
+    with g2:
+        estados = df["estado"].map(graficos.ESTADOS_ASISTENCIA).value_counts()
+        graficos.dona({e: int(estados.get(e, 0)) for e in graficos.COLORES_ESTADO_ASISTENCIA},
+                      graficos.COLORES_ESTADO_ASISTENCIA, "Tus clases, en resumen", unidad="clases",
+                      centro=f"{100 * estados.get('Presente', 0) / max(1, estados.sum()):.0f}%", detalle="presente")
 
     with st.expander("Detalle clase por clase"):
         detalle = df.sort_values("fecha", ascending=False)

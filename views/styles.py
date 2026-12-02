@@ -474,7 +474,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .st-key-sia_login [data-testid="stColumn"]:has(.sia-login-marca) [data-testid="stMarkdownContainer"] {{ height: 100%; }}
 .st-key-sia_login_form {{ padding: 2.2rem clamp(1.4rem, 4vw, 3.4rem) 2.4rem; gap: .75rem; }}
 
-.sia-login-marca {{ position: relative; overflow: hidden; isolation: isolate; height: 100%; min-height: 640px; color: #fff;
+.sia-login-marca {{ position: relative; overflow: hidden; isolation: isolate; height: 100%; min-height: 0; color: #fff;
   background: linear-gradient(160deg, var(--marca) 0%, color-mix(in srgb, var(--marca) 70%, var(--primary)) 55%,
     color-mix(in srgb, var(--marca) 55%, var(--secondary)) 100%);
   padding: 2.2rem 2.4rem; display: flex; flex-direction: column; gap: 1.2rem; }}
@@ -482,8 +482,8 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-login-marca::after {{ content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: linear-gradient(100deg, rgba(8, 14, 26, .66) 0%, rgba(8, 14, 26, .42) 55%, rgba(8, 14, 26, .14) 100%),
     linear-gradient(180deg, rgba(8, 14, 26, .25) 0%, transparent 22%, transparent 78%, rgba(8, 14, 26, .35) 100%); }}
-.sia-login-marca .marca, .sia-login-marca .eyebrow, .sia-login-marca h2, .sia-login-marca p, .sia-login-marca li,
-.sia-login-marca .pie {{ text-shadow: 0 1px 2px rgba(6, 10, 18, .6), 0 4px 18px rgba(6, 10, 18, .4); }}
+.sia-login-marca .marca, .sia-login-marca .eyebrow, .sia-login-marca h2, .sia-login-marca p,
+.sia-login-marca li {{ text-shadow: 0 1px 2px rgba(6, 10, 18, .6), 0 4px 18px rgba(6, 10, 18, .4); }}
 .sia-login-marca .marca {{ display: flex; align-items: center; gap: .8rem; }}
 .sia-login-marca .marca b {{ display: block; font-size: 1.02rem; font-weight: 700; color: #fff; line-height: 1.25; }}
 .sia-login-marca .marca small {{ display: block; font-size: .82rem; color: rgba(255, 255, 255, .82); font-weight: 500; }}
@@ -502,8 +502,26 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-login-marca li svg {{ flex: 0 0 auto; width: 26px; height: 26px; margin-top: .05rem; }}
 .sia-login-marca li b {{ display: block; font-size: 1rem; font-weight: 700; color: #fff; }}
 .sia-login-marca li span {{ display: block; font-size: .93rem; color: rgba(255, 255, 255, .92); line-height: 1.4; }}
-.sia-login-marca .pie {{ font-size: .85rem; color: rgba(255, 255, 255, .9); }}
 .sia-login-marca a, .sia-login-marca [data-testid="stHeaderActionElements"] {{ display: none !important; }}
+/* Pantalla de acceso completa sin scroll en escritorio: márgenes compactos y el pie pegado a la tarjeta. */
+.block-container:has(.st-key-sia_login) {{ padding-top: clamp(.6rem, 2.2vh, 1.6rem) !important;
+  padding-bottom: .6rem !important; }}
+.block-container:has(.st-key-sia_login) .sia-pie {{ margin-top: clamp(.5rem, 1.6vh, 1.1rem); padding-top: .5rem;
+  border-top: 0; }}
+.st-key-sia_login {{ margin-top: max(0px, calc((100dvh - 720px) / 2)) !important; }}
+.st-key-sia_login_form {{ padding: clamp(1.1rem, 3vh, 2rem) clamp(1.4rem, 4vw, 3.2rem) clamp(1rem, 2.6vh, 1.8rem);
+  gap: clamp(.35rem, 1.1vh, .7rem); }}
+.st-key-sia_login .sia-login-titulo h3 {{ font-size: clamp(1.6rem, 3.4vh, 2.05rem) !important; }}
+@media (min-width: 769px) and (max-height: 820px) {{
+  .sia-login-marca {{ padding: 1.5rem 1.9rem; gap: .8rem; }}
+  .sia-login-marca .centro {{ gap: .75rem; padding: 1.15rem 1.3rem; }}
+  .sia-login-marca h2 {{ font-size: clamp(1.7rem, 4.6vh, 2.4rem) !important; }}
+  .sia-login-marca p {{ font-size: .98rem; line-height: 1.45; }}
+  .sia-login-marca ul {{ gap: .55rem; }}
+  .sia-login-marca li span {{ font-size: .86rem; }}
+  .sia-login-titulo p {{ margin: .2rem 0 .1rem !important; }}
+  .sia-login-ayuda {{ font-size: .86rem !important; line-height: 1.4; }}
+}}
 
 .sia-login-titulo h3 {{ font-size: 2.05rem !important; font-weight: 800 !important; margin: .3rem 0 0 !important; padding: 0 !important;
   letter-spacing: -.025em; color: var(--ink) !important; }}
@@ -661,13 +679,13 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
   .sia-kpi {{ padding: .9rem .5rem .8rem; }}
   .sia-anillo {{ --d: 92px; }}
   .sia-kpi .value {{ font-size: calc(var(--fs, 1.45rem) * .88); }}
-  .st-key-sia_login {{ border-radius: 20px; margin-top: 0; }}
+  .st-key-sia_login {{ border-radius: 20px; margin-top: 0 !important; }}
   .st-key-sia_login [data-testid="stHorizontalBlock"]:has(.sia-login-marca) {{ gap: 0 !important; }}
   .sia-login-marca {{ min-height: 0; padding: 1.4rem 1.3rem 1.6rem; gap: .9rem; }}
   .sia-login-marca .centro {{ margin: .4rem 0 0; gap: .6rem; padding: 1rem 1.05rem; border-radius: 16px; }}
   .sia-login-marca h2 {{ font-size: 1.75rem !important; }}
   .sia-login-marca p {{ font-size: .98rem; }}
-  .sia-login-marca ul, .sia-login-marca .pie {{ display: none; }}
+  .sia-login-marca ul {{ display: none; }}
   .st-key-sia_login_form {{ padding: 1.4rem 1.15rem 1.6rem; }}
   .sia-login-titulo h3 {{ font-size: 1.65rem !important; }}
   .st-key-sia_cambio {{ border-radius: 18px; margin-top: .5rem; }}
@@ -829,8 +847,7 @@ def panel_login(items: list[tuple[str, str]]) -> None:
         f'<div class="marca">{logo_html(52)}<div><b>{_html(t["corto"])}</b><small>{_html(t["nombre"])}</small></div></div>'
         f'<div class="centro"><span class="eyebrow">{PRODUCTO} · {PRODUCTO_LARGO}</span>'
         f'<h2>Tu asistencia, al día</h2><p>Ingresá para registrar y consultar la asistencia de {_html(t["corto"])}, '
-        f"desde la compu o el celular.</p><ul>{lista}</ul></div>"
-        f'<div class="pie">{escape(ATRIBUCION)}</div></div>',
+        f"desde la compu o el celular.</p><ul>{lista}</ul></div></div>",
         unsafe_allow_html=True,
     )
 

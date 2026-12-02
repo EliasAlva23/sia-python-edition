@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from html import escape
 
+import pandas as pd
 import streamlit as st
 
 from core import validaciones as val
@@ -18,7 +19,7 @@ from models.asistencia import RegistroAsistencia
 from models.institucion import Institucion
 from models.materia import Materia
 from models.persona import Persona, RepositorioPersonas
-from views import personal
+from views import graficos, personal
 from views.justificativos import bandeja, consulta, justificacion_manual
 from views.styles import (
     COLORES_CONDICION,
@@ -337,6 +338,17 @@ def _consultar_persona(institucion: Institucion) -> None:
         _historial_docente(institucion, elegido)
 
 
+def _dona_estados(estados: pd.Series, titulo: str, unidad: str) -> None:
+    """Resumen visual de presentes, tardes, justificadas y ausencias."""
+    conteo = estados.map(graficos.ESTADOS_ASISTENCIA).value_counts()
+    presentes = conteo.reindex(["Presente", "Tarde", "Justificado"]).fillna(0).sum()
+    col, _ = st.columns([1, 1.4])
+    with col:
+        graficos.dona({e: int(conteo.get(e, 0)) for e in graficos.COLORES_ESTADO_ASISTENCIA},
+                      graficos.COLORES_ESTADO_ASISTENCIA, titulo, unidad=unidad,
+                      centro=f"{100 * presentes / max(1, conteo.sum()):.0f}%", detalle="asistencia")
+
+
 def _historial_alumno(institucion: Institucion, estudiante_id: int) -> None:
     materias = Materia.de_estudiante(estudiante_id, institucion.id, incluir_archivadas=True)
     df = Materia.registros_df([m.id for m in materias], estudiante_id=estudiante_id)
@@ -355,6 +367,7 @@ def _historial_alumno(institucion: Institucion, estudiante_id: int) -> None:
         nombres = {m.id: m.nombre for m in materias}
         materia_id = st.selectbox("Historial de la materia", list(nombres), format_func=nombres.get, key="pre_hist_al_mat")
         registros = df.loc[df["materia_id"] == materia_id, ["fecha", "tema", "estado", "metodo"]].copy()
+        _dona_estados(registros["estado"], f"Clases de {nombres[materia_id]}", "clases")
         registros["estado"] = registros["estado"].map(NOMBRE_ESTADO)
         tabla_html(registros.sort_values("fecha", ascending=False).to_dict("records"),
                    {"fecha": "Fecha", "tema": "Tema", "estado": "Estado", "metodo": "Registro"},
@@ -367,6 +380,7 @@ def _historial_docente(institucion: Institucion, docente_id: int) -> None:
     if historial.empty:
         st.caption("Todavía no hay registros de asistencia docente.")
     else:
+        _dona_estados(historial["estado"], "Asistencia del docente", "registros")
         historial["estado"] = historial["estado"].map(NOMBRE_ESTADO)
         tabla_html(historial.to_dict("records"), {"fecha": "Fecha", "materia": "Materia", "estado": "Estado"},
                    clave=f"pre_hist_doc_{docente_id}")

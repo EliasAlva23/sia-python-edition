@@ -646,21 +646,60 @@ def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
     df = df.copy()
     df["fecha_dt"] = pd.to_datetime(df["fecha"])
     df["semana"] = df["fecha_dt"].dt.to_period("W-SUN").dt.start_time
-    c1, c2 = st.columns(2)
+    etiqueta = "alumno" if not multi else "alumno_materia"
+    df["alumno_materia"] = df["alumno"] + " · " + df["materia"]
+    ranking = prediccion.assign(alumno_materia=prediccion["alumno"] + " · " + prediccion["materia"])
+    c1, c2 = st.columns([1.5, 1])
     with c1:
         semanal = (df.groupby(["semana", "materia"] if multi else ["semana"])["presente"].mean().mul(100)
                    .reset_index(name="asistencia"))
         graficos.tendencia(semanal, "semana", "asistencia", "materia" if multi else None, materia.umbral,
-                           "Asistencia semanal")
+                           "Evolución semanal de la asistencia")
     with c2:
-        df["dia"] = df["fecha_dt"].dt.dayofweek
-        por_dia = df.groupby("dia")["presente"].mean().mul(100).reindex(range(7)).dropna().reset_index()
-        por_dia["dia"] = por_dia["dia"].map(lambda d: DIAS[int(d)])
+        estados = df["estado"].map(graficos.ESTADOS_ASISTENCIA).value_counts()
+        graficos.dona({e: int(estados.get(e, 0)) for e in graficos.COLORES_ESTADO_ASISTENCIA},
+                      graficos.COLORES_ESTADO_ASISTENCIA, "Registros por estado",
+                      detalle="presentes", centro=f"{100 * estados.get('Presente', 0) / max(1, estados.sum()):.0f}%",
+                      unidad="registros")
+    c3, c4 = st.columns(2)
+    with c3:
+        graficos.histograma(ranking["pct_asistencia"], materia.umbral, materia.umbral_promocion,
+                            "Reparto de la asistencia")
+    with c4:
+        conteos = df.groupby("clave")["estado"]
+        ranking = ranking.assign(
+            faltas=ranking["clave"].map(conteos.apply(lambda e: int((e == "ausente").sum()))).fillna(0),
+            tardanzas=ranking["clave"].map(conteos.apply(lambda e: int((e == "tarde").sum()))).fillna(0),
+            Riesgo=ranking["nivel"].map(graficos.NOMBRE_NIVEL))
+        graficos.dispersion(
+            ranking, "pct_asistencia", "faltas", nombre=etiqueta, color="Riesgo",
+            colores={graficos.NOMBRE_NIVEL[k]: v for k, v in COLORES_NIVEL.items()},
+            orden=[graficos.NOMBRE_NIVEL[n] for n in graficos.ORDEN_NIVEL],
+            titulo="Asistencia y faltas por alumno", etiqueta_x="Asistencia", etiqueta_y="Faltas",
+            umbral_x=materia.umbral,
+            ayuda="Cada punto es un alumno. Arriba a la izquierda están quienes más faltan y necesitan seguimiento.")
+    df["dia"] = df["fecha_dt"].dt.dayofweek
+    por_dia = df.groupby("dia")["presente"].mean().mul(100).reindex(range(7)).dropna().reset_index()
+    por_dia["dia"] = por_dia["dia"].map(lambda d: DIAS[int(d)])
+    if multi:
+        c5, c6 = st.columns(2)
+        with c5:
+            fin = df["fecha_dt"].max()
+            recientes = df[df["fecha_dt"] > fin - pd.Timedelta(days=28)]
+            previas = df[(df["fecha_dt"] <= fin - pd.Timedelta(days=28)) & (df["fecha_dt"] > fin - pd.Timedelta(days=56))]
+            comparacion = (recientes.groupby("materia")["presente"].mean().mul(100).rename("actual").to_frame()
+                           .join(previas.groupby("materia")["presente"].mean().mul(100).rename("anterior"))
+                           .reset_index())
+            graficos.comparativa_periodos(comparacion, "materia", "actual", "anterior",
+                                          "Cambio en las últimas 4 semanas",
+                                          nombre_actual="Últimas 4 semanas", nombre_anterior="4 semanas anteriores",
+                                          umbral=materia.umbral)
+        destino = c6
+    else:
+        destino = st.columns(2)[0]
+    with destino:
         graficos.barras(por_dia, "dia", "presente", "Asistencia por día de la semana", umbral=materia.umbral)
-    etiqueta = "alumno" if not multi else "alumno_materia"
-    df["alumno_materia"] = df["alumno"] + " · " + df["materia"]
     graficos.mapa_asistencia(df, etiqueta, "Asistencia por clase")
-    ranking = prediccion.assign(alumno_materia=prediccion["alumno"] + " · " + prediccion["materia"])
     graficos.ranking_riesgo(ranking, etiqueta, materia.umbral, "Asistencia por alumno y nivel de riesgo")
 
     st.markdown("#### Exportar reportes")

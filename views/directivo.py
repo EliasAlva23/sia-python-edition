@@ -63,6 +63,20 @@ def rango_periodo(periodo: str, referencia: date) -> tuple[date, date]:
     return date(referencia.year, 1, 1), date(referencia.year, 12, 31)
 
 
+def periodo_anterior(periodo: str) -> str:
+    return {"Diario": "día anterior", "Semanal": "semana anterior", "Mensual": "mes anterior"}.get(periodo, "año anterior")
+
+
+def _asistencia_por_carrera(rango: tuple[date, date], materias: dict[int, Materia],
+                            carreras: dict[int, str]) -> dict[str, float]:
+    """Asistencia de alumnos por carrera en otro período (para comparar con el elegido)."""
+    df = Materia.registros_df(list(materias), periodo=rango)
+    if df.empty:
+        return {}
+    df = df.assign(carrera=df["materia_id"].map(lambda i: carreras.get(materias[i].carrera_id or 0)))
+    return (100 * df.groupby("carrera")["presente"].mean()).to_dict()
+
+
 def _condiciones(df: pd.DataFrame, materias: dict[int, Materia]) -> pd.DataFrame:
     """Condición de cada cursada (alumno x materia) con los umbrales de su materia."""
     resultados = []
@@ -71,7 +85,7 @@ def _condiciones(df: pd.DataFrame, materias: dict[int, Materia]) -> pd.DataFrame
         prediccion = PredictorRiesgoIA(umbral=materia.umbral).predecir(grupo)
         resultados.append(prediccion.assign(materia_id=materia_id,
                                             condicion=prediccion["pct_asistencia"].map(materia.condicion)))
-    columnas = ["materia_id", "estudiante_id", "condicion"]
+    columnas = ["materia_id", "estudiante_id", "condicion", "pct_asistencia"]
     return pd.concat(resultados, ignore_index=True)[columnas] if resultados else pd.DataFrame(columns=columnas)
 
 
@@ -142,9 +156,24 @@ def _resumen(inst: Institucion) -> None:
     if not por_carrera.empty:
         g1, g2 = st.columns(2)
         with g1:
-            graficos.barras(por_carrera, "carrera", "asistencia", "Asistencia de alumnos por carrera",
-                            umbral=inst.umbral_regular, horizontal=True)
+            por_condicion = cursadas["condicion"].value_counts()
+            sostienen = 100 * (total_cursadas - libres) / total_cursadas if total_cursadas else 0
+            graficos.dona({c: int(por_condicion.get(c, 0)) for c in graficos.ORDEN_CONDICION},
+                          graficos.COLORES_CONDICION, "Condición de todas las cursadas",
+                          centro=f"{sostienen:.0f}%", detalle="sostiene la cursada", unidad="cursadas")
         with g2:
+            anterior = _asistencia_por_carrera(rango_periodo(periodo, desde - timedelta(days=1)), seleccion,
+                                               nombres_carrera)
+            comparacion = por_carrera[["carrera", "asistencia"]].assign(
+                anterior=lambda d: d["carrera"].map(anterior))
+            graficos.comparativa_periodos(comparacion, "carrera", "asistencia", "anterior",
+                                          f"Carreras frente al {periodo_anterior(periodo)}",
+                                          umbral=inst.umbral_regular)
+        g3, g4 = st.columns(2)
+        with g3:
+            graficos.histograma(cursadas["pct_asistencia"], inst.umbral_regular, inst.umbral_promocion,
+                                "Reparto de la asistencia", unidad="cursadas")
+        with g4:
             conteos = (cursadas.assign(carrera=cursadas["materia_id"].map(
                 lambda i: nombres_carrera.get(seleccion[i].carrera_id or 0)))
                 .groupby(["carrera", "condicion"]).size().unstack(fill_value=0).reset_index())
@@ -162,10 +191,15 @@ def _resumen(inst: Institucion) -> None:
     st.markdown("#### Docencia")
     st.caption("Clases que abrió cada docente, cómo asisten sus alumnos y su propia asistencia (la registra Preceptoría).")
     if len(por_docente) > 1 and por_docente["asistencia"].notna().any():
-        visibles = por_docente.dropna(subset=["asistencia"])
-        visibles = pd.concat([visibles.nlargest(6, "asistencia"), visibles.nsmallest(6, "asistencia")]).drop_duplicates("docente")
-        graficos.barras(visibles, "docente", "asistencia", "Asistencia de los alumnos por docente",
-                        umbral=inst.umbral_regular, horizontal=True)
+        con_propia = por_docente["propia"].notna().sum() >= 2
+        graficos.dispersion(
+            por_docente.assign(clases=por_docente["clases"].astype(float)), "asistencia",
+            "propia" if con_propia else "clases", nombre="docente", tamano="clases",
+            titulo="Docentes: asistencia de sus alumnos y " + ("su propia asistencia" if con_propia else "clases dictadas"),
+            etiqueta_x="Asistencia de sus alumnos", etiqueta_y="Asistencia del docente" if con_propia else "Clases dictadas",
+            sufijo_y="%" if con_propia else "", umbral_x=inst.umbral_regular,
+            ayuda="Cada punto es un docente; cuanto más grande, más clases dictó. Los puntos a la izquierda de la línea "
+                  "tienen alumnos por debajo de la regularidad.")
     tabla_html(
         [{"docente": f.docente, "carreras": f.carreras or None, "materias": f.materias, "clases": f.clases,
           "asistencia": (mini_barra(f.asistencia, tono_porcentaje(f.asistencia, inst.umbral_regular))
@@ -237,8 +271,11 @@ def _tabla_docencia(df: pd.DataFrame, cursadas: pd.DataFrame, registros_doc: pd.
             "clases": sub["clase_id"].nunique(),
             "asistencia": 100 * sub["presente"].mean() if not sub.empty else None,
             "asistencia_docente": detalle,
+            "propia": (100 * propias.reindex(["presente", "tarde", "justificado"]).fillna(0).sum() / propias.sum()
+                       if propias.sum() else None),
         })
-    tabla = pd.DataFrame(filas, columns=["docente", "carreras", "materias", "clases", "asistencia", "asistencia_docente"])
+    tabla = pd.DataFrame(filas, columns=["docente", "carreras", "materias", "clases", "asistencia", "asistencia_docente",
+                                         "propia"])
     return tabla.sort_values("docente", key=lambda s: s.map(clave_alfabetica))
 
 

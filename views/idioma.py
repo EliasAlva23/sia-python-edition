@@ -95,6 +95,9 @@ PATRONES = [
     (r"^Showing (\d+) of (\d+)$", "Mostrando $1 de $2"),
     (r"^(\d+) selected$", "$1 elegidos"),
     (r"^Help for (.+)$", "Ayuda sobre $1"),
+    (r"^day, (.+)$", "día, $1"),
+    (r"^month, (.+)$", "mes, $1"),
+    (r"^year, (.+)$", "año, $1"),
     (r"^(\d+) of (\d+)$", "$1 de $2"),
 ]
 
