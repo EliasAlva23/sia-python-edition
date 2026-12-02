@@ -284,7 +284,7 @@ header[data-testid="stHeader"] {{ visibility: hidden !important; background: tra
 }}
 [data-testid="stExpandSidebarButton"] * {{ color: var(--primary-ink) !important; }}
 /* Contenedores invisibles (estilos y scripts) */
-[data-testid="stElementContainer"]:has(> [data-testid="stHtml"]),
+[data-testid="stElementContainer"]:has(> [data-testid="stHtml"]):not(:has(.sia-qr-vivo)),
 [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style) {{ display: none !important; }}
 
 /* Campos */
@@ -703,6 +703,25 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
 [data-testid="stExpandSidebarButton"] { visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; }
 /* Ayudas fijas de Streamlit en inglés («Press Enter to submit form») y el bloque del traductor de la interfaz. */
 [data-testid="InputInstructions"], .st-key-sia_idioma, .st-key-sia_cookies { display: none !important; }
+/* Alerta de riesgo de regularidad (panel docente): roja cuando hay alumnos en riesgo. */
+.st-key-sia_alerta_riesgo button { background: #C62828 !important; border-color: #C62828 !important; color: #fff !important;
+  box-shadow: 0 0 0 3px rgba(198, 40, 40, .22) !important; }
+.st-key-sia_alerta_riesgo button * { color: #fff !important; fill: #fff !important; }
+.st-key-sia_alerta_riesgo button:hover { background: #A61E1E !important; }
+.sia-lateral-titulo { font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  opacity: .75; margin: .2rem 0 -.2rem; }
+/* QR de la clase con cuenta regresiva */
+.sia-qr-vivo { display: flex; flex-direction: column; align-items: center; gap: .45rem; }
+.sia-qr-vivo .qr { width: min(320px, 100%); height: auto; border-radius: 8px; background: #fff; padding: 4px; }
+.sia-qr-vivo .cuenta { font-size: 1rem; }
+.sia-qr-vivo .cuenta b { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.sia-qr-vivo .barra { width: min(320px, 100%); height: 6px; border-radius: 99px; background: rgba(127, 127, 127, .25);
+  overflow: hidden; }
+.sia-qr-vivo .barra span { display: block; height: 100%; width: 100%; background: currentColor; opacity: .7;
+  transition: width .2s linear; }
+.sia-qr-vivo .etiqueta { font-size: .85rem; opacity: .8; margin-top: .3rem; }
+/* Justificativos: la fila de títulos sobra en celulares (cada fila ya se apila como tarjeta). */
+@media (max-width: 640px) { [class*="st-key-sia_jus_cab_"] { display: none !important; } }
 """
 
 SELECTORES_FLOTANTES_CLOUD = ", ".join([

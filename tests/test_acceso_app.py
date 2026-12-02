@@ -140,7 +140,7 @@ def test_preceptoria_da_de_alta_un_docente_con_qr(app, institucion):
     _ingresar(app, "28111222", "Preceptoria2026")
     assert not app.exception
     textos = _textos(app)
-    assert "Panel de Preceptoría" in textos and "Registro manual de docentes" in [t.label for t in app.tabs]
+    assert "Panel de Preceptoría" in textos and "Registro" in [t.label for t in app.tabs]
     _campo(app, "DNI *").input("30555666")
     _campo(app, "Nombre").input("Pablo")
     _campo(app, "Apellido").input("Ruiz")

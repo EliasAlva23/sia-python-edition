@@ -78,8 +78,8 @@ def lista(filas: pd.DataFrame, clave: str, vacio: str) -> None:
                               format_func=lambda p: f"{p} de {paginas}")
         filas = filas.iloc[(pagina - 1) * POR_PAGINA: pagina * POR_PAGINA]
         st.caption(f"{total} justificativos en total")
-    anchos = [2.2, 1.1, 1, 2.4, 1.5, 0.9, 0.6]
-    encabezados = ["Apellido y nombre", "DNI", "Tipo", "Materia y período", "Estado", "Adjunto", "Ver"]
+    anchos = [2.1, 1.1, 1, 2.6, 1.5, 1.2]
+    encabezados = ["Apellido y nombre", "DNI", "Tipo", "Materia, período y motivo", "Estado", "Adjunto"]
     with st.container(key=f"sia_jus_cab_{clave}"):
         for columna, texto in zip(st.columns(anchos, vertical_alignment="center"), encabezados, strict=True):
             columna.caption(f"**{texto}**")
@@ -89,13 +89,18 @@ def lista(filas: pd.DataFrame, clave: str, vacio: str) -> None:
             c[0].markdown(f"**{escape(fila['alumno'])}**")
             c[1].markdown(escape(str(fila["dni"])))
             c[2].markdown(TIPOS.get(fila["rol"], fila["rol"]))
-            c[3].markdown(f"{escape(fila['materia'])}<br><small>{_periodo(fila)}</small>", unsafe_allow_html=True)
+            motivo = str(fila["motivo"] or "")
+            motivo = motivo if len(motivo) <= 90 else motivo[:87] + "…"
+            c[3].markdown(f"{escape(fila['materia'])} · {_periodo(fila)}<br><small>{escape(motivo)}</small>",
+                          unsafe_allow_html=True)
             c[4].markdown(estado_html(_estado(fila), COLOR_ESTADO.get(fila["estado"], "#6B7280")),
                           unsafe_allow_html=True)
-            c[5].markdown("Sí" if fila["tiene_archivo"] else "No")
-            if c[6].button("", icon=":material/visibility:", key=f"{clave}_ojo_{fila['id']}",
-                           help="Ver el detalle y el comprobante"):
-                _ver_detalle(fila)
+            if fila["tiene_archivo"]:
+                if c[5].button("Ver", icon=":material/visibility:", key=f"{clave}_ojo_{fila['id']}",
+                               help="Ver el comprobante adjunto (PDF o imagen) y el detalle"):
+                    _ver_detalle(fila)
+            else:
+                c[5].caption("No adjuntó archivo")
 
 
 def _filtros(todos: pd.DataFrame, clave: str, *, por_tipo: bool) -> pd.DataFrame:
@@ -104,7 +109,7 @@ def _filtros(todos: pd.DataFrame, clave: str, *, por_tipo: bool) -> pd.DataFrame
         tipo = columnas[0].selectbox("Estudiante o docente", ["Todos", "Estudiantes", "Docentes"], key=f"{clave}_tipo")
         if tipo != "Todos":
             todos = todos[todos["rol"] == ("estudiante" if tipo == "Estudiantes" else "docente")]
-    situacion = columnas[-2].selectbox("Estado pendiente", ["Todos", "Sin ver", "Ya vistos"], key=f"{clave}_visto")
+    situacion = columnas[-2].selectbox("Estado", ["Todos los pendientes", "Sin ver", "Ya vistos"], key=f"{clave}_visto")
     if situacion == "Sin ver":
         todos = todos[todos["visto_en"].isna()]
     elif situacion == "Ya vistos":
@@ -117,16 +122,7 @@ def _filtros(todos: pd.DataFrame, clave: str, *, por_tipo: bool) -> pd.DataFrame
 
 def bandeja(institucion: Institucion, usuario_id: int, docente_id: int | None = None, clave: str = "jus") -> None:
     """Pendientes de decisión (con filtros y decisión en lote) y resueltos recientemente."""
-    filtros = {}
-    if docente_id is None:
-        c1, c2 = st.columns(2)
-        docentes = opciones_personas(plantel_historico(institucion.id))
-        alumnos = opciones_personas(institucion.personas("estudiante"))
-        filtros["filtro_docente"] = c1.selectbox("Docente (o materias de ese docente)", [None, *docentes],
-                                                key=f"{clave}_doc", format_func=lambda i: docentes.get(i, "Todos"))
-        filtros["filtro_alumno"] = c2.selectbox("Alumno", [None, *alumnos], key=f"{clave}_alu",
-                                               format_func=lambda i: alumnos.get(i, "Todos"))
-    todos = jus.listar(institucion.id, docente_id=docente_id, **filtros)
+    todos = jus.listar(institucion.id, docente_id=docente_id)
     pendientes = todos[todos["estado"] == "pendiente"]
     pendientes = _filtros(pendientes, f"{clave}_pend", por_tipo=docente_id is None)
     st.markdown(f"#### Pendientes de decisión ({len(pendientes)})")

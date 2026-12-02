@@ -22,13 +22,13 @@ MIME_PERMITIDOS = {"application/pdf", "image/png", "image/jpeg", "image/webp"}
 def _validar(fecha_desde: date, fecha_hasta: date, motivo: str) -> list[str]:
     errores = []
     if fecha_hasta < fecha_desde:
-        errores.append("La fecha «hasta» no puede ser anterior a «desde».")
+        errores.append("La fecha «Hasta» no puede ser anterior a «Desde».")
     if fecha_hasta > hoy():
         errores.append("No se pueden justificar fechas futuras.")
     if (fecha_hasta - fecha_desde).days > 60:
         errores.append("El período no puede superar 60 días; cargá varios justificativos.")
     if len(limpiar(motivo)) < 5:
-        errores.append("Contá brevemente el motivo (al menos 5 caracteres).")
+        errores.append("Contá brevemente el motivo (por lo menos 5 letras).")
     return errores
 
 

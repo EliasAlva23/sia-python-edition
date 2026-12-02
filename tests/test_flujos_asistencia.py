@@ -208,3 +208,25 @@ def test_rectoria_designa_preceptoria_y_reasigna_materias(institucion):
     assert rango_periodo("Semanal", referencia) == (date(2026, 11, 30), date(2026, 12, 6))
     assert rango_periodo("Mensual", referencia) == (date(2026, 12, 1), date(2026, 12, 31))
     assert rango_periodo("Anual", referencia) == (date(2026, 1, 1), date(2026, 12, 31))
+
+
+def test_validaciones_de_nombre_dni_correo_y_fechas(institucion):
+    from datetime import date
+
+    from core import validaciones as val
+
+    assert val.capitalizar_nombre("maría DE LOS ángeles") == "María de los Ángeles"
+    assert val.capitalizar_nombre("juan-pablo  o'brien") == "Juan-Pablo O'Brien"
+    assert val.error_dni("40.111.222") is None and val.error_dni("123456789") is None
+    assert "8 o 9" in val.error_dni("1234567") and val.error_dni("1234567", minimo=7) is None
+    assert "solo con números" in val.error_dni("40A11122")
+    assert "solo con letras" in val.error_nombre("Ana2", "Nombre")
+    assert val.error_email("ana@correo") and val.error_email("ana@correo.com") is None
+    assert val.error_fechas(date(2026, 1, 2), date(2026, 1, 1))
+    alta = cuentas.crear_o_asignar(institucion.id, "docente", "40.222.333", "  laura  ", "GÓMEZ de la torre",
+                                   "laura@ejemplo.com")
+    assert (alta.persona.dni, alta.persona.nombre, alta.persona.apellido) == ("40222333", "Laura", "Gómez de la Torre")
+    with pytest.raises(ValueError, match="8 o 9"):
+        cuentas.crear_o_asignar(institucion.id, "docente", "1234567", "Ana", "Paz", "ana@ejemplo.com")
+    with pytest.raises(ValueError, match="solo con letras"):
+        cuentas.crear_o_asignar(institucion.id, "docente", "41222333", "Ana3", "Paz", "ana@ejemplo.com")

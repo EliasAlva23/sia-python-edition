@@ -18,7 +18,14 @@ TEXTOS = {
     "Drag and drop file here": "Arrastrá y soltá el archivo acá",
     "Drag and drop files here": "Arrastrá y soltá los archivos acá",
     "Browse files": "Elegir archivo",
-    "Upload": "Subir",
+    "Upload": "Subir archivo",
+    "file upload": "Subir archivo",
+    "File upload": "Subir archivo",
+    "Upload file": "Subir archivo",
+    "Upload files": "Subir archivos",
+    "Select all": "Seleccionar todo",
+    "Deselect all": "Quitar selección",
+    "Select All": "Seleccionar todo",
     "Remove file": "Quitar archivo",
     "Delete": "Eliminar",
     # selectores
@@ -32,6 +39,7 @@ TEXTOS = {
     "Clear": "Borrar",
     "Open": "Abrir",
     "Close": "Cerrar",
+    "Dismiss": "Cerrar",
     # contraseñas y formularios
     "Show password text": "Mostrar contraseña",
     "Hide password text": "Ocultar contraseña",
@@ -80,16 +88,24 @@ TEXTOS = {
 
 # Textos con partes variables (ej. «Limit 200MB per file • PDF»).
 PATRONES = [
-    (r"^Limit (\d+\s?[KMG]B) per file(.*)$", "Límite de $1 por archivo$2"),
+    (r"^Limit (\d+)\s?([KMG]B) per file(.*)$", "Máx. $1 $2 por archivo$3"),
+    (r"^(\d+)\s?([KMG]B) per file(.*)$", "Máx. $1 $2 por archivo$3"),
+    (r"^Limit (\d+)\s?([KMG]B)(.*)$", "Máx. $1 $2$3"),
+    (r"^Uploading\.*$", "Subiendo…"),
+    (r"^Showing (\d+) of (\d+)$", "Mostrando $1 de $2"),
     (r"^(\d+) selected$", "$1 elegidos"),
+    (r"^Help for (.+)$", "Ayuda sobre $1"),
+    (r"^(\d+) of (\d+)$", "$1 de $2"),
 ]
 
 _SCRIPT = """
 <script>
 (function () {
-  const raiz = window.parent && window.parent.document ? window.parent.document : document;
-  try { raiz.documentElement.lang = 'es'; document.documentElement.lang = 'es'; } catch (e) {}
-  const vista = raiz.defaultView || window;
+  // Siempre el documento propio: en Streamlit Cloud la app corre dentro de un iframe de otro dominio y leer
+  // window.parent.document lanza un error de seguridad que cortaba el script antes de traducir.
+  const raiz = document;
+  try { document.documentElement.lang = 'es'; } catch (e) {}
+  const vista = window;
   if (vista.__siaTraduccion) return;
   vista.__siaTraduccion = true;
   const TEXTOS = __TEXTOS__;

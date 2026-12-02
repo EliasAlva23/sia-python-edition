@@ -41,21 +41,48 @@ def largo_maximo(campos: dict[str, tuple[str | None, int]]) -> list[str]:
     ]
 
 
-def error_dni(dni: str | None) -> str | None:
-    limpio = re.sub(r"[.\s-]", "", dni or "")
+DNI_MIN, DNI_MAX = 8, 9  # cuentas nuevas; para ingresar se aceptan también DNI viejos de 7 dígitos
+_PARTICULAS = {"de", "del", "la", "las", "los", "y", "e", "da", "das", "do", "dos", "van", "von", "der", "di"}
+
+
+def limpiar_dni(dni: str | None) -> str:
+    """Quita puntos, espacios y guiones: «40.111.222» → «40111222»."""
+    return re.sub(r"[.\s-]", "", str(dni or ""))
+
+
+def error_dni(dni: str | None, minimo: int = DNI_MIN) -> str | None:
+    limpio = limpiar_dni(dni)
     if not limpio:
         return None  # lo informa `requeridos`
     if not limpio.isdigit():
-        return "El DNI debe contener solo números (sin letras ni símbolos)."
-    if not 7 <= len(limpio) <= 9:
-        return "El DNI debe tener entre 7 y 9 dígitos."
+        return "El DNI va solo con números (sin letras ni símbolos)."
+    if not minimo <= len(limpio) <= DNI_MAX:
+        return f"El DNI tiene que tener {'8 o 9' if minimo == DNI_MIN else 'entre 7 y 9'} números."
     return None
 
 
 def error_email(email: str | None) -> str | None:
     email = (email or "").strip()
     if email and not EMAIL_RE.match(email):
-        return "El email no tiene un formato válido (ej. nombre@dominio.com)."
+        return "El correo electrónico no parece válido (ej. nombre@correo.com)."
+    return None
+
+
+def capitalizar_nombre(valor: str | None) -> str:
+    """«maría DE LOS ángeles o'brien» → «María de los Ángeles O'Brien» (partículas en minúscula, salvo al inicio)."""
+    palabras = limpiar(valor).lower().split(" ")
+
+    def parte(texto: str) -> str:
+        return "-".join("'".join(p[:1].upper() + p[1:] for p in trozo.split("'")) for trozo in texto.split("-"))
+
+    return " ".join(p if i and p in _PARTICULAS else parte(p) for i, p in enumerate(palabras) if p)
+
+
+def error_fechas(desde, hasta) -> str | None:
+    if desde is None or hasta is None:
+        return "Elegí las fechas «Desde» y «Hasta»."
+    if hasta < desde:
+        return "La fecha «Hasta» no puede ser anterior a «Desde»."
     return None
 
 
@@ -74,8 +101,12 @@ def errores_password(password: str | None, confirmacion: str | None) -> list[str
 
 def error_nombre(valor: str | None, campo: str) -> str | None:
     valor = limpiar(valor)
-    if valor and not re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' .-]+", valor):
-        return f"El campo «{campo}» solo admite letras, espacios, apóstrofos y guiones."
+    if not valor:
+        return None  # lo informa `requeridos`
+    if not re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ' -]+", valor):
+        return f"El campo «{campo}» va solo con letras (sin números ni símbolos)."
+    if len(re.sub(r"[^A-Za-zÀ-ÖØ-öø-ÿ]", "", valor)) < 2:
+        return f"El campo «{campo}» es demasiado corto."
     return None
 
 

@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 
 from core import sesiones
+from core import validaciones as val
 from core.database import get_connection
 from core.security import config_valor
 from core.tiempo import ahora
@@ -60,6 +61,17 @@ class AltaCuenta:
 
 
 # ---------------------------------------------------------------- altas
+def _datos_nuevos(dni: str, nombre: str, apellido: str, existente=None) -> tuple[str, str, str]:
+    """DNI limpio (8 o 9 dígitos para cuentas nuevas) y nombre y apellido con mayúsculas prolijas."""
+    dni = val.limpiar_dni(dni)
+    if existente is None:
+        errores = [e for e in (val.error_dni(dni), val.error_nombre(nombre, "Nombre"),
+                               val.error_nombre(apellido, "Apellido")) if e]
+        if errores:
+            raise ValueError("\n".join(errores))
+    return dni, val.capitalizar_nombre(nombre), val.capitalizar_nombre(apellido)
+
+
 def crear_o_asignar(institucion_id: int, rol: str, dni: str, nombre: str = "", apellido: str = "", email: str = "",
                     creado_por: int | None = None, con_invitacion: bool = True) -> AltaCuenta:
     """Da de alta a una persona con un rol en la institución.
@@ -69,6 +81,7 @@ def crear_o_asignar(institucion_id: int, rol: str, dni: str, nombre: str = "", a
     """
     if rol not in CLASES_POR_ROL:
         raise ValueError("Rol inválido.")
+    dni, nombre, apellido = _datos_nuevos(dni, nombre, apellido, existente=RepositorioPersonas.por_dni(dni))
     with get_connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
         persona = RepositorioPersonas.por_dni(dni)
@@ -87,7 +100,8 @@ def crear_o_asignar(institucion_id: int, rol: str, dni: str, nombre: str = "", a
 def registrar_estudiante(institucion_id: int, dni: str, nombre: str, apellido: str, email: str, password: str,
                          legajo: str = "") -> Estudiante:
     """Acceso creado por el propio alumno desde la invitación de una clase (QR del docente)."""
-    estudiante = Estudiante(dni, nombre, apellido, email, legajo=legajo)
+    dni, nombre, apellido = _datos_nuevos(dni, nombre, apellido)
+    estudiante = Estudiante(dni, nombre, apellido, (email or "").strip().lower(), legajo=legajo)
     estudiante.establecer_password(password)
     RepositorioPersonas.registrar(estudiante)
     asignar_rol(estudiante.id, institucion_id, "estudiante")

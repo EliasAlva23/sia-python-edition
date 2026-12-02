@@ -121,7 +121,7 @@ def _mostrar_credencial_escaneada(persona) -> None:
                "escanea el docente desde «Lector QR».")
 
 
-def _barra_lateral(persona) -> None:
+def _barra_lateral(persona):
     with st.sidebar:
         marca_sidebar()
         rol = st.session_state["usuario_rol"]
@@ -129,6 +129,7 @@ def _barra_lateral(persona) -> None:
                     f'<span>{escape(NOMBRES_ROL[rol])} · DNI {escape(persona.dni)}</span></div>', unsafe_allow_html=True)
         perfiles = [((i.id if i else None), r) for i, r in auth.perfiles_disponibles(persona)]
         actual = (st.session_state.get("institucion_id"), rol)
+        arriba = st.container()  # el panel docente pone acá la carrera y la materia activa
         if len(perfiles) > 1 and actual in perfiles:
             elegido = st.selectbox("Perfil", perfiles, index=perfiles.index(actual),
                                    format_func=lambda p: auth.etiqueta_perfil(*p), key="selector_perfil")
@@ -136,6 +137,7 @@ def _barra_lateral(persona) -> None:
                 auth.cambiar_perfil(*elegido)
                 st.rerun()
         selector_tema()
+    return arriba
 
 
 def _pie_barra_lateral(persona) -> None:
@@ -171,14 +173,17 @@ def main() -> None:
         auth.render_cambio_obligatorio(persona)  # primer ingreso o clave restablecida: antes que cualquier panel
     else:
         inyectar_css()
-        _barra_lateral(persona)
+        lateral = _barra_lateral(persona)
         aviso = mensaje_sistema()
         if aviso:
             st.info(aviso)
         rol = st.session_state["usuario_rol"]
         if rol != "estudiante" and st.session_state.pop("accion_pendiente", None):
             st.warning("Abriste un QR pensado para estudiantes. Para usarlo, ingresá con un perfil de estudiante.")
-        PANELES[rol].render(persona)
+        if rol == "docente":
+            PANELES[rol].render(persona, lateral)
+        else:
+            PANELES[rol].render(persona)
         _pie_barra_lateral(persona)
     footer()
     with st.container(key="sia_idioma"):

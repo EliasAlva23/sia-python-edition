@@ -253,7 +253,7 @@ def _selector_institucion(actual: Institucion | None) -> Institucion | None:
 
 def _form_login(institucion: Institucion | None) -> None:
     with st.form("form_login", border=False):
-        identificador = st.text_input("Usuario", placeholder="Tu DNI (sin puntos) o tu email",
+        identificador = st.text_input("Usuario", placeholder="Tu DNI (sin puntos) o tu correo",
                                       autocomplete="username")
         password = st.text_input("Contraseña", type="password", placeholder="Tu contraseña",
                                  autocomplete="current-password")
@@ -263,7 +263,7 @@ def _form_login(institucion: Institucion | None) -> None:
     if not enviar:
         return
     errores = val.requeridos({"Usuario": identificador, "Contraseña": password})
-    if not errores and "@" not in identificador and (e := val.error_dni(identificador)):
+    if not errores and "@" not in identificador and (e := val.error_dni(identificador, minimo=7)):
         errores.append(e)
     if errores:
         mostrar_errores(errores)

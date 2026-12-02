@@ -1,6 +1,9 @@
 """Panel del Docente: materias, clase en vivo, lector QR, historial y estadísticas, justificativos."""
 from __future__ import annotations
 
+import base64
+import json
+import time
 from datetime import date, timedelta
 from html import escape
 
@@ -52,16 +55,19 @@ def _institucion() -> Institucion:
     return Institucion.obtener(st.session_state["institucion_id"])
 
 
-def render(docente: Docente) -> None:
+def render(docente: Docente, lateral=None) -> None:
+    """lateral: contenedor arriba de la barra lateral (lo crea app.py) para la carrera y la materia activa."""
     institucion = _institucion()
     carreras = institucion.carreras_de_docente(docente.id)
     materias_activas = Materia.de_docente(docente.id, institucion.id)
+    lateral = lateral if lateral is not None else st.sidebar
+    with lateral:
+        st.markdown('<div class="sia-lateral-titulo">Trabajando en</div>', unsafe_allow_html=True)
+    materias = _filtrar_por_carrera(materias_activas, carreras, lateral)
+    materia = _selector_materia(materias, lateral)
     titulo, aviso = st.columns([10, 1.3], vertical_alignment="center")
     with titulo:
         encabezado("Panel docente", " · ".join(n for _, n in carreras) or "Tus materias, tus clases y la asistencia")
-    f1, f2 = st.columns(2)
-    materias = _filtrar_por_carrera(materias_activas, carreras, f1)
-    materia = _selector_materia(materias, f2)
     with aviso:
         _alerta_riesgo(materias)
 
@@ -141,8 +147,9 @@ def _alerta_riesgo(materias: list[Materia]) -> None:
     items = [(f.alumno, m.nombre, f.motivos) for m in materias for f in _riesgo_materia(m).itertuples()]
     etiqueta = str(len(items)) if items else ""
     icono = ":material/warning:" if items else ":material/notifications:"
+    # Con alumnos en riesgo el ícono va en rojo (ver .st-key-sia_alerta_riesgo en views/styles.py).
     with st.popover(etiqueta, icon=icono, help="Riesgo de regularidad de tus alumnos", width="stretch",
-                    key="sia_alerta_riesgo"):
+                    key="sia_alerta_riesgo" if items else "sia_alerta_ok"):
         if not items:
             st.markdown("**Riesgo de regularidad**")
             st.caption("Por ahora ningún alumno está en riesgo de perder la regularidad.")
@@ -344,21 +351,69 @@ def _boton_pdf(clase_id: int, etiqueta: str, clave: str = "") -> None:
                        help="Reporte con la lista de presentes, tardes y ausentes para presentar en Preceptoría.")
 
 
-@st.fragment(run_every=timedelta(seconds=VENTANA_SEGUNDOS))
-def _qr_dinamico(clase_id: int) -> None:
-    """QR y PIN salen del mismo instante y se renuevan juntos cada 10 s (sin parpadeos intermedios).
+VENTANAS_ADELANTADAS = 4  # QR y PIN que se mandan por adelantado al navegador (≈ 40 s)
 
-    Cada código se sigue aceptando unos segundos más, así nadie queda afuera si escanea justo en el cambio."""
+
+@st.fragment(run_every=timedelta(seconds=VENTANA_SEGUNDOS * (VENTANAS_ADELANTADAS - 1)))
+def _qr_dinamico(clase_id: int) -> None:
+    """QR y PIN cambian juntos cada 10 s, con una cuenta regresiva 10, 9, 8… debajo.
+
+    El servidor manda por adelantado los QR y PIN de las próximas ventanas y el navegador los va mostrando según
+    la hora (corregida con la del servidor). Así no hay parpadeo: la imagen solo se cambia, no se recarga, y la
+    cuenta regresiva queda sincronizada con el cambio real del código."""
     auth.registrar_actividad()  # proyectar el QR cuenta como actividad del docente
     registro = RegistroAsistencia(clase_id)
-    token, pin, _ = registro.codigos_proyeccion()
+    instante = time.time()
+    primera = int(instante // VENTANA_SEGUNDOS)
+    imagenes, pines = [], []
+    for n in range(VENTANAS_ADELANTADAS):
+        momento = (primera + n) * VENTANA_SEGUNDOS + 0.5
+        png = generar_qr_png(contenido_asistencia(registro.generar_token(momento)), box_size=10)
+        imagenes.append("data:image/png;base64," + base64.b64encode(png).decode())
+        pines.append(registro.generar_pin(momento))
     with st.container(border=True, key="sia_qr_clase"):
         st.markdown("**QR de asistencia para proyectar**")
-        st.caption(f"Quien todavía no tiene cuenta puede crear su acceso al escanearlo. El QR y el PIN cambian "
-                   f"juntos cada {VENTANA_SEGUNDOS} segundos.")
-        st.image(generar_qr_png(contenido_asistencia(token), box_size=12), width=320)
-        st.caption("PIN para quienes no pueden usar la cámara")
-        codigo(pin, grande=True)
+        st.caption("Quien todavía no tiene cuenta puede crear su acceso al escanearlo.")
+        st.html(_HTML_QR.replace("__ID__", f"sia-qr-{clase_id}-{primera}")
+                .replace("__DATOS__", json.dumps({"inicio": primera, "ventana": VENTANA_SEGUNDOS,
+                                                  "servidor": instante * 1000, "imagenes": imagenes, "pines": pines}))
+                .replace("__QR0__", imagenes[0]).replace("__PIN0__", pines[0]),
+                unsafe_allow_javascript=True)
+
+
+_HTML_QR = """
+<div id="__ID__" class="sia-qr-vivo">
+  <img class="qr" src="__QR0__" alt="QR de asistencia de la clase">
+  <div class="cuenta" role="timer" aria-live="off">Cambia en <b class="seg">10</b> s</div>
+  <div class="barra"><span></span></div>
+  <div class="etiqueta">PIN para quienes no pueden usar la cámara</div>
+  <div class="sia-code sia-pin pin">__PIN0__</div>
+</div>
+<script>
+(function () {
+  const datos = __DATOS__;
+  const raiz = document.getElementById('__ID__');
+  if (!raiz) return;
+  const desfase = datos.servidor - Date.now();
+  const img = raiz.querySelector('.qr'), pin = raiz.querySelector('.pin');
+  const seg = raiz.querySelector('.seg'), barra = raiz.querySelector('.barra span'), cuenta = raiz.querySelector('.cuenta');
+  let mostrada = 0;
+  if (window.__siaQrTimer) clearInterval(window.__siaQrTimer);
+  const tic = () => {
+    if (!document.body.contains(raiz)) { clearInterval(window.__siaQrTimer); return; }
+    const t = (Date.now() + desfase) / 1000;
+    const indice = Math.floor(t / datos.ventana) - datos.inicio;
+    if (indice < 0 || indice >= datos.imagenes.length) { cuenta.textContent = 'Actualizando el código…'; return; }
+    if (indice !== mostrada) { img.src = datos.imagenes[indice]; pin.textContent = datos.pines[indice]; mostrada = indice; }
+    const resto = datos.ventana - (t % datos.ventana);
+    seg.textContent = Math.max(1, Math.ceil(resto));
+    barra.style.width = (100 * resto / datos.ventana).toFixed(1) + '%';
+  };
+  tic();
+  window.__siaQrTimer = setInterval(tic, 200);
+})();
+</script>
+"""
 
 
 def _filas_presentes(presentes: pd.DataFrame) -> list[dict]:
@@ -531,9 +586,9 @@ def _exportar_asistencia(materias: list[Materia], activa: Materia | None) -> Non
 
 
 def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
-    alcances = ["Materia activa", "Elegir materias", "Todas las materias"]
+    alcances = ["Elegir materia", "Todas las materias"]
     alcance = st.radio("Qué materias analizar", alcances, horizontal=True, key="alcance_historial")
-    if alcance == alcances[1]:
+    if alcance == alcances[0]:
         por_id = {m.id: m for m in materias}
         elegidas = st.multiselect("Materias", list(por_id), default=[materia.id], key="historial_materias",
                                   format_func=lambda i: f"{por_id[i].nombre} · {por_id[i].curso_comision}".rstrip(" ·"),
@@ -544,7 +599,7 @@ def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
             return
         materia = seleccion[0] if len(seleccion) == 1 else materia
     else:
-        seleccion = [materia] if alcance == alcances[0] else materias
+        seleccion = materias
     ids = [m.id for m in seleccion]
     multi = len(seleccion) > 1
     df = Materia.registros_df(ids)

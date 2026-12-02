@@ -1,14 +1,16 @@
-"""Panel de Preceptoría: registro manual de docentes (alta, asistencia e invitación con QR o enlace),
-justificativos de alumnos y docentes, clases del día y búsqueda o vinculación de personas."""
+"""Panel de Preceptoría: registro (docentes y vinculación de alumnos a materias), justificativos, clases del día
+e historial de asistencia.
+
+Preceptoría no corrige la asistencia de los alumnos: ese registro lo generan el docente y los propios alumnos (QR,
+PIN o credencial) y solo cambia por justificativos aprobados."""
 from __future__ import annotations
 
-from datetime import timedelta
 from html import escape
 
 import streamlit as st
 
 from core import validaciones as val
-from core.reportes import clave_alfabetica, nombre_reporte_clase, pdf_reporte_clase
+from core.reportes import nombre_reporte_clase, pdf_reporte_clase
 from core.tiempo import hoy
 from models import asistencia_docente, cuentas, demo
 from models import justificativo as jus
@@ -50,24 +52,22 @@ def render(preceptor: Persona) -> None:
          "ambar" if sin_activar else "neutro"),
         ("Justificativos pendientes", pendientes, "para revisar", "ambar" if pendientes else "neutro"),
     ])
-    tabs = st.tabs(["Registro manual de docentes", "Justificativos", "Clases de hoy", "Buscar o vincular personas"],
+    tabs = st.tabs(["Registro", "Justificativos", "Clases de hoy", "Historial de asistencia"],
                    key="pre_tabs", on_change="rerun")
     with tabs[0]:
-        _docentes(preceptor, institucion, docentes)
+        opciones = ["Docentes", "Vincular alumno a materia"]
+        opcion = st.segmented_control("Registro de", opciones, default=opciones[0], key="pre_registro",
+                                      label_visibility="collapsed") or opciones[0]
+        if opcion == opciones[0]:
+            _docentes(preceptor, institucion, docentes)
+        else:
+            _vincular(preceptor, institucion, materias)
     with tabs[1]:
         _justificativos(preceptor, institucion, materias)
     with tabs[2]:
         _clases_de_hoy(materias)
     with tabs[3]:
-        acciones = ["Consultar historial de asistencia", "Vincular un alumno a una materia",
-                    "Corregir asistencia de alumnos"]
-        accion = st.radio("¿Qué necesitás hacer?", acciones, horizontal=True, key="pre_personas_accion")
-        if accion == acciones[1]:
-            _vincular(preceptor, institucion, materias)
-        elif accion == acciones[2]:
-            _registro_alumnos(preceptor, institucion, materias)
-        else:
-            _consultar_persona(institucion)
+        _consultar_persona(institucion)
 
 
 def _elegir_materia(materias: list[Materia], clave: str, institucion: Institucion) -> Materia | None:
@@ -86,63 +86,6 @@ def _elegir_materia(materias: list[Materia], clave: str, institucion: Institucio
     elegida = st.selectbox("Materia", list(por_id), key=f"{clave}_materia",
                            format_func=lambda i: f"{por_id[i].nombre} · {por_id[i].curso_comision}".rstrip(" ·"))
     return por_id[elegida]
-
-
-# ---------------------------------------------------------------- corrección de asistencia de alumnos
-def _registro_alumnos(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
-    st.caption("Para casos excepcionales: alumnos sin celular, sin conexión o clases que el docente no pudo abrir. "
-               "Queda registrado como cargado por Preceptoría.")
-    c1, c2 = st.columns([2, 1])
-    with c1:
-        materia = _elegir_materia(materias, "reg", institucion)
-    if materia is None:
-        return
-    fecha = c2.date_input("Fecha de la clase", value=hoy(), max_value=hoy(), min_value=hoy() - timedelta(days=120),
-                          format="DD/MM/YYYY", key="reg_fecha")
-    clase = materia.clase_en_fecha(fecha)
-    alumnos = materia.alumnos()
-    if alumnos.empty:
-        st.info("La materia no tiene alumnos inscriptos. Usá «Buscar o vincular personas».")
-        return
-    busqueda = st.text_input("Filtrar alumnos por DNI o apellido", key="reg_buscar_alumno")
-    alumnos = personal.filtrar_personas(alumnos, busqueda)
-    if alumnos.empty:
-        st.info("No se encontraron alumnos con ese DNI o apellido.")
-        return
-    if clase is None:
-        st.info(f"No hay clase registrada el {fecha:%d/%m/%Y} para esta materia. Al guardar se crea el registro.")
-        actuales: dict[int, str] = {}
-    else:
-        estado_clase = "abierta" if clase["abierta"] else "cerrada"
-        st.caption(f"Clase del {fecha:%d/%m/%Y} ({estado_clase})" + (f" · {clase['tema']}" if clase["tema"] else ""))
-        actuales = {int(f.id): f.estado for f in RegistroAsistencia(clase["id"]).presentes().itertuples()}
-    alumnos = alumnos.sort_values("apellido", key=lambda s: s.map(clave_alfabetica))
-    with st.form(f"form_registro_{materia.id}_{fecha}"):
-        todos = st.selectbox("Marcar a todos los alumnos visibles como…", [None, *ESTADOS],
-                             format_func=lambda e: "Elegir por alumno" if e is None else NOMBRE_ESTADO[e])
-        elecciones = {}
-        for fila in alumnos.itertuples():
-            a, b = st.columns([2, 1], vertical_alignment="center")
-            a.markdown(f"**{escape(fila.apellido)}, {escape(fila.nombre)}** · DNI {escape(fila.dni)}")
-            actual = actuales.get(int(fila.id), "ausente")
-            elecciones[int(fila.id)] = b.selectbox("Estado", ESTADOS, index=ESTADOS.index(actual), format_func=NOMBRE_ESTADO.get,
-                                                   key=f"reg_{materia.id}_{fecha}_{fila.id}", label_visibility="collapsed")
-        guardar = st.form_submit_button("Guardar asistencia", type="primary")
-    if guardar:
-        clase = materia.clase_en_fecha(fecha, crear=True)
-        registro = RegistroAsistencia(clase["id"])
-        cambios = 0
-        try:
-            for estudiante_id, estado in elecciones.items():
-                nuevo = todos or estado
-                if actuales.get(estudiante_id, "ausente") != nuevo:
-                    registro.registrar_estado(estudiante_id, nuevo, preceptor.id, institucion.id)
-                    cambios += 1
-        except ValueError as exc:
-            st.error(str(exc))
-            return
-        st.toast(f"Asistencia guardada · {cambios} cambio(s)")
-        st.rerun()
 
 
 def _registro_docente(preceptor: Persona, institucion: Institucion, docente: int) -> None:
@@ -232,8 +175,8 @@ def _vincular(preceptor: Persona, institucion: Institucion, materias: list[Mater
 
 # ---------------------------------------------------------------- docentes
 def _docentes(preceptor: Persona, institucion: Institucion, docentes) -> None:
-    st.caption("Desde acá das de alta a los docentes, registrás su asistencia y les generás la invitación "
-               "(QR o enlace) para que entren a SIA.")
+    st.caption("Alta de docentes (con su invitación por QR o enlace), registro de su asistencia y consulta de sus "
+               "carreras, materias y alumnos.")
     personal.tarjeta_credencial("pre_docente")
     with st.expander("Dar de alta un docente en la institución", icon=":material/person_add:", expanded=docentes.empty):
         personal.form_alta(institucion, ("docente",), "pre_docente", preceptor.id, titulo="Alta de docente")
@@ -244,19 +187,21 @@ def _docentes(preceptor: Persona, institucion: Institucion, docentes) -> None:
                 else "Todavía no hay docentes. Dá de alta al primero con el formulario de arriba.")
         return
     nombres = personal.opciones_personas(coincidencias)
-    docente_id = st.selectbox("Docente", list(nombres), format_func=nombres.get, key="pre_doc_sel")
+    if len(nombres) == 1:
+        docente_id = next(iter(nombres))
+    else:
+        docente_id = st.selectbox(f"Docentes encontrados ({len(nombres)})", list(nombres), format_func=nombres.get,
+                                  key="pre_doc_sel")
     fila = coincidencias.set_index("id").loc[docente_id]
-    acceso = "todavía no activó su acceso" if fila.pendiente else "acceso activo"
+    acceso = "Todavía no activó su acceso" if fila.pendiente else "Acceso activo"
     actividad = cuentas.momento_legible(fila.ultimo_uso) or "sin actividad registrada"
-    st.caption(f"{acceso.capitalize()} · Última actividad: {actividad}")
-    secciones = st.tabs(["Registrar asistencia", "Invitación y acceso", "Carreras, materias y alumnos"])
-    with secciones[0]:
-        _registro_docente(preceptor, institucion, docente_id)
-    with secciones[1]:
+    with st.container(border=True):
+        st.markdown(f"#### {escape(nombres[docente_id])}")
+        st.caption(f"{acceso} · Última actividad: {actividad}")
         _acceso_docente(preceptor, institucion, docente_id, nombres[docente_id], bool(fila.pendiente), fila.dni)
-    with secciones[2]:
-        st.caption("Para supervisar: qué carreras tiene asignadas, qué materias dicta, cómo viene la clase de hoy "
-                   "y qué alumnos tiene inscriptos en cada una.")
+        st.markdown("##### Asistencia del docente")
+        _registro_docente(preceptor, institucion, docente_id)
+        st.markdown("##### Carreras, materias y alumnos")
         _asignar_carreras_docente(docente_id, preceptor, institucion)
         _materias_del_docente(docente_id, institucion)
 
@@ -264,15 +209,14 @@ def _docentes(preceptor: Persona, institucion: Institucion, docentes) -> None:
 def _acceso_docente(preceptor: Persona, institucion: Institucion, docente_id: int, nombre: str, pendiente: bool,
                     dni: str) -> None:
     if demo.es_cuenta_demo(dni):
-        st.caption("Es una cuenta de demostración: su acceso no se restablece ni se da de baja.")
+        st.caption("Cuenta de demostración: su acceso no se restablece ni se da de baja.")
         return
-    st.caption("La invitación genera una clave temporal, un QR y un enlace de un solo uso. Podés mostrarle el QR, "
-               "descargarlo o copiar el enlace y mandárselo por un medio privado. Al entrar, crea su propia contraseña.")
     c1, c2 = st.columns(2)
     if cuentas.puede_gestionar_clave(docente_id, institucion.id):
-        etiqueta = "Generar una invitación nueva" if pendiente else "Restablecer acceso e invitar"
+        etiqueta = "Generar invitación (QR o enlace)" if pendiente else "Restablecer acceso (QR o enlace)"
         if c1.button(etiqueta, key=f"pre_reset_{docente_id}", icon=":material/qr_code_2:", width="stretch",
-                     type="primary", help="Crea una clave temporal, un QR y un enlace nuevos y cierra sus sesiones abiertas."):
+                     type="primary", help="Crea una clave temporal, un QR y un enlace de un solo uso para que entre "
+                                          "y cree su contraseña. Cierra sus sesiones abiertas."):
             temporal, token = cuentas.restablecer_clave(docente_id, institucion.id, "docente", preceptor.id)
             persona = RepositorioPersonas.obtener(docente_id)
             personal.guardar_credencial("pre_docente", persona, "docente", temporal, token, institucion,
@@ -334,56 +278,16 @@ def _materias_del_docente(docente_id: int, institucion: Institucion) -> None:
 
 # ---------------------------------------------------------------- justificativos
 def _justificativos(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
-    secciones = ["Pendientes de decisión", "Consultar justificativos", "Justificación manual", "Justificación masiva"]
-    seccion = st.radio("Sección", secciones, horizontal=True, key="pre_jus_seccion", label_visibility="collapsed")
+    secciones = ["Pendientes de decisión", "Consultar justificativos", "Justificación manual"]
+    seccion = st.segmented_control("Sección", secciones, default=secciones[0], key="pre_jus_seccion",
+                                   label_visibility="collapsed") or secciones[0]
     if seccion == secciones[0]:
         bandeja(institucion, preceptor.id, clave="pre")
     elif seccion == secciones[1]:
-        st.caption("Todos los justificativos cargados (pendientes, aprobados y rechazados). Tocá el ojito para ver "
-                   "el detalle y el comprobante.")
+        st.caption("Todos los justificativos cargados: pendientes, aprobados y rechazados.")
         consulta(institucion, materias, clave="pre_con")
-    elif seccion == secciones[2]:
+    else:
         justificacion_manual(institucion, preceptor.id, clave="pre_man")
-    else:
-        _justificacion_masiva(preceptor, institucion, materias)
-
-
-def _justificacion_masiva(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
-    st.caption("Para justificar a varias personas a la vez (por ejemplo, una salida educativa o un acto). "
-               "Queda aprobado en el momento.")
-    por_id = {m.id: m for m in materias}
-    materia_id = st.selectbox("Materia", [None, *por_id], key="mas_materia",
-                              format_func=lambda i: "Todas las materias" if i is None else por_id[i].nombre)
-    docentes = institucion.personas("docente")
-    if materia_id:
-        alumnos = por_id[materia_id].alumnos()
-        docentes = docentes[docentes["id"] == por_id[materia_id].docente_id]
-    else:
-        alumnos = institucion.personas("estudiante")
-    c1, c2 = st.columns(2)
-    buscar_doc = c1.text_input("Filtrar docentes por DNI o apellido", key="mas_buscar_doc")
-    buscar_alu = c2.text_input("Filtrar alumnos por DNI o apellido", key="mas_buscar_alu")
-    opciones = personal.opciones_personas(personal.filtrar_personas(alumnos, buscar_alu))
-    docentes = docentes[docentes["id"] != preceptor.id]
-    opciones_doc = personal.opciones_personas(personal.filtrar_personas(docentes, buscar_doc))
-    with st.form("form_masivo"):
-        elegidos = st.multiselect("Alumnos", list(opciones), format_func=opciones.get, placeholder="Elegí los alumnos")
-        elegidos_doc = st.multiselect("Docentes", list(opciones_doc), format_func=opciones_doc.get,
-                                      placeholder="Elegí los docentes")
-        c1, c2 = st.columns(2)
-        desde = c1.date_input("Desde", value=hoy(), max_value=hoy(), format="DD/MM/YYYY", key="mas_desde")
-        hasta = c2.date_input("Hasta", value=hoy(), max_value=hoy(), format="DD/MM/YYYY", key="mas_hasta")
-        motivo = st.text_input("Motivo", max_chars=300, placeholder="Ej. Salida educativa al museo")
-        enviar = st.form_submit_button("Justificar a todos", type="primary")
-    if enviar:
-        try:
-            cantidad, registros = jus.justificar_masivo(institucion.id, elegidos, materia_id, desde, hasta, motivo,
-                                                         preceptor.id, docente_ids=elegidos_doc)
-        except ValueError as exc:
-            mostrar_errores(str(exc).split("\n"))
-        else:
-            st.toast(f"Personas justificadas: {cantidad}. Clases actualizadas: {registros}")
-            st.rerun()
 
 
 # ---------------------------------------------------------------- clases de hoy
@@ -412,7 +316,8 @@ def _clases_de_hoy(materias: list[Materia]) -> None:
 
 # ---------------------------------------------------------------- consulta
 def _consultar_persona(institucion: Institucion) -> None:
-    tipo = st.radio("Consultar el historial de", ["Alumno", "Docente"], horizontal=True, key="pre_consultar_rol")
+    st.caption("Buscá a un alumno o docente para ver su asistencia, separada por materia y clase.")
+    tipo = st.radio("Historial de", ["Alumno", "Docente"], horizontal=True, key="pre_consultar_rol")
     busqueda = st.text_input("Buscar por DNI o apellido", key="pre_buscar").strip()
     if len(busqueda) < 2:
         st.caption("Escribí al menos 2 letras o números del DNI o del apellido.")
