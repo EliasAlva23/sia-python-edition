@@ -70,6 +70,12 @@ def tendencia(df: pd.DataFrame, x: str, y: str, serie: str | None = None, umbral
     if umbral is not None:
         linea_referencia(fig, umbral, f"Regularidad {umbral:.0f}%")
     fig.update_yaxes(range=[0, 104], ticksuffix="%")
+    fechas = pd.to_datetime(df[x], errors="coerce")
+    if fechas.notna().all():
+        fig.update_xaxes(tickformat="%d/%m", hoverformat="%d/%m/%Y")
+        if fechas.nunique() == 1:  # un solo punto: rango de una semana alrededor para que el eje no muestre horas
+            fig.update_xaxes(range=[fechas.min() - pd.Timedelta(days=4), fechas.min() + pd.Timedelta(days=4)],
+                             dtick=86400000 * 2)
     mostrar(fig, titulo=titulo)
 
 
@@ -241,7 +247,7 @@ def histograma(valores, umbral: float, promocion: float | None = None, titulo: s
 def dispersion(df: pd.DataFrame, x: str, y: str, *, nombre: str, color: str | None = None,
                colores: dict | None = None, orden: list[str] | None = None, titulo: str = "", etiqueta_x: str = "",
                etiqueta_y: str = "", sufijo_y: str = "", tamano: str | None = None,
-               umbral_x: float | None = None, ayuda: str = "") -> None:
+               umbral_x: float | None = None, ayuda: str = "", guia: bool = False) -> None:
     """Relación entre dos datos (un punto por alumno o docente) para detectar patrones de un vistazo.
 
     El eje x siempre es un porcentaje de asistencia; el tamaño del punto puede representar un tercer dato."""
@@ -254,6 +260,8 @@ def dispersion(df: pd.DataFrame, x: str, y: str, *, nombre: str, color: str | No
         (g, datos[datos[color] == g]) for g in (orden or sorted(datos[color].unique())) if (datos[color] == g).any()]
     maximo = max(1.0, float(datos[tamano].max())) if tamano else 1.0
     fig = go.Figure()
+    if guia and len(datos) >= 2:
+        _linea_guia(fig, datos, x, y)
     for grupo, sub in grupos:
         tamanos = (10 + 24 * sub[tamano] / maximo).tolist() if tamano else 12
         fig.add_scatter(
@@ -268,18 +276,22 @@ def dispersion(df: pd.DataFrame, x: str, y: str, *, nombre: str, color: str | No
     if sufijo_y == "%":
         fig.update_yaxes(title_text=etiqueta_y, ticksuffix="%", range=[max(-3, float(datos[y].min()) - 8), 103])
     else:
-        fig.update_yaxes(title_text=etiqueta_y, rangemode="tozero")
+        fig.update_yaxes(title_text=etiqueta_y, rangemode="tozero", tickformat="d",
+                         dtick=max(1, int(datos[y].max() // 5) or 1))
     if umbral_x is not None:
         linea_referencia(fig, umbral_x, f"Regularidad {umbral_x:.0f}%", eje="x")
     tamanos_fijos = None if tamano else 12
 
     def ajustar(f):
         f.update_layout(margin_b=84 if sum(1 for t in f.data if t.showlegend) > 1 else 50)
+        puntos = [t for t in f.data if t.mode == "markers"]
         if tamanos_fijos:
-            f.update_traces(marker_size=tamanos_fijos)
+            for traza in puntos:
+                traza.marker.size = tamanos_fijos
         else:
-            for traza, (_g, sub) in zip(f.data, grupos, strict=False):
+            for traza, (_g, sub) in zip(puntos, grupos, strict=False):
                 traza.marker.size = (10 + 24 * sub[tamano] / maximo).tolist()
+        f.update_traces(selector=dict(mode="lines"), line_width=2)
     mostrar(fig, 340, titulo, ajustar)
     if ayuda:
         st.caption(ayuda)
@@ -324,3 +336,119 @@ def comparativa_periodos(df: pd.DataFrame, grupo: str, actual: str, anterior: st
     linea = f" La línea vertical marca la regularidad ({umbral:.0f}%)." if umbral is not None else ""
     st.caption(f"Punto gris: {nombre_anterior.lower()} · punto de color: {nombre_actual.lower()}. El tramo es verde si "
                f"la asistencia subió y rojo si bajó.{linea}")
+
+
+def _linea_guia(fig, datos: pd.DataFrame, x: str, y: str) -> None:
+    """Recta de tendencia (mínimos cuadrados) que une la nube de puntos: muestra hacia dónde va la relación."""
+    xs, ys = datos[x].astype(float), datos[y].astype(float)
+    if xs.nunique() < 2:
+        return
+    pendiente = ((xs - xs.mean()) * (ys - ys.mean())).sum() / ((xs - xs.mean()) ** 2).sum()
+    origen = ys.mean() - pendiente * xs.mean()
+    extremos = [float(xs.min()), float(xs.max())]
+    fig.add_scatter(x=extremos, y=[origen + pendiente * v for v in extremos], mode="lines", name="Tendencia general",
+                    line=dict(color="#9FAABB" if modo_oscuro() else "#7A8494", width=2, dash="dot"),
+                    hoverinfo="skip")
+
+
+# ---------------------------------------------------------------- evolución clase a clase y por estados
+def clase_a_clase(clases: pd.DataFrame, titulo: str = "", umbral: float | None = None) -> None:
+    """Presencia de cada clase en orden cronológico (área con línea): cómo fue fluyendo la cursada.
+
+    `clases` necesita las columnas fecha, tema, presentes, inscriptos y pct."""
+    if clases.empty:
+        st.caption(SIN_DATOS)
+        return
+    datos = clases.sort_values("fecha").copy()
+    datos["fecha"] = pd.to_datetime(datos["fecha"])
+    datos["tema"] = datos["tema"].fillna("").astype(str).replace("", "Sin tema")
+    color = color_serie_unica()
+    fig = go.Figure(go.Scatter(
+        x=datos["fecha"], y=datos["pct"], mode="lines+markers", name="Presencia", fill="tozeroy",
+        line=dict(color=color, width=2.5, shape="spline", smoothing=0.6), marker=dict(color=color, size=8),
+        fillcolor=f"rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.16)",
+        customdata=datos[["tema", "presentes", "inscriptos"]],
+        hovertemplate="%{x|%d/%m/%Y} · %{customdata[0]}<br><b>%{y:.0f}%</b> "
+                      "(%{customdata[1]} de %{customdata[2]} presentes)<extra></extra>",
+    ))
+    if umbral is not None:
+        linea_referencia(fig, umbral, f"Regularidad {umbral:.0f}%")
+    fig.update_yaxes(range=[0, 104], ticksuffix="%")
+    fig.update_xaxes(tickformat="%d/%m")
+
+    def ajustar(f):
+        f.update_traces(marker_size=8, line_width=2.5)
+    mostrar(fig, 300, titulo, ajustar)
+
+
+def trayectoria(registros: pd.DataFrame, titulo: str = "", umbral: float | None = None,
+                etiqueta: str = "Asistencia acumulada") -> None:
+    """Asistencia acumulada clase a clase, con cada punto pintado según el estado de esa clase.
+
+    `registros` necesita fecha y estado (presente, tarde, justificado o ausente)."""
+    if registros.empty:
+        st.caption(SIN_DATOS)
+        return
+    datos = registros.sort_values("fecha").copy()
+    datos["fecha"] = pd.to_datetime(datos["fecha"])
+    datos["Estado"] = datos["estado"].map(ESTADOS_ASISTENCIA).fillna("Ausente")
+    datos["acumulado"] = 100 * datos["Estado"].ne("Ausente").expanding().mean()
+    fig = go.Figure(go.Scatter(x=datos["fecha"], y=datos["acumulado"], mode="lines", name=etiqueta, showlegend=False,
+                               line=dict(color="#9FAABB" if modo_oscuro() else "#7A8494", width=2), hoverinfo="skip"))
+    for estado, color in COLORES_ESTADO_ASISTENCIA.items():
+        sub = datos[datos["Estado"] == estado]
+        if sub.empty:
+            continue
+        fig.add_scatter(x=sub["fecha"], y=sub["acumulado"], mode="markers", name=estado,
+                        marker=dict(color=color, size=11, line=dict(width=1, color=_separador())),
+                        hovertemplate=f"%{{x|%d/%m/%Y}}: <b>{estado}</b><br>{etiqueta}: %{{y:.0f}}%<extra></extra>")
+    if umbral is not None:
+        linea_referencia(fig, umbral, f"Regularidad {umbral:.0f}%")
+    fig.update_yaxes(range=[0, 104], ticksuffix="%")
+    fig.update_xaxes(tickformat="%d/%m")
+
+    def ajustar(f):
+        f.update_traces(selector=dict(mode="markers"), marker_size=11)
+    mostrar(fig, 300, titulo, ajustar)
+
+
+def estados_por_periodo(registros: pd.DataFrame, titulo: str = "", unidad: str = "clases") -> None:
+    """Cuántas clases fueron presente, tarde, justificado o ausente en cada semana (o mes), en áreas apiladas."""
+    if registros.empty:
+        st.caption(SIN_DATOS)
+        return
+    datos = registros.copy()
+    datos["fecha"] = pd.to_datetime(datos["fecha"])
+    mensual = (datos["fecha"].max() - datos["fecha"].min()).days > 150
+    datos["periodo"] = datos["fecha"].dt.to_period("M" if mensual else "W-SUN").dt.start_time
+    datos["Estado"] = datos["estado"].map(ESTADOS_ASISTENCIA).fillna("Ausente")
+    tabla = (datos.groupby(["periodo", "Estado"]).size().unstack(fill_value=0)
+             .reindex(columns=list(COLORES_ESTADO_ASISTENCIA), fill_value=0))
+    fig = go.Figure()
+    for estado, color in COLORES_ESTADO_ASISTENCIA.items():
+        if not tabla[estado].any():
+            continue
+        fig.add_scatter(x=tabla.index, y=tabla[estado], name=estado, mode="lines", stackgroup="uno",
+                        line=dict(color=color, width=1.5, shape="spline", smoothing=0.5),
+                        hovertemplate=("Mes de %{x|%m/%Y}" if mensual else "Semana del %{x|%d/%m}")
+                        + f": <b>%{{y}} {unidad}</b><extra>{estado}</extra>")
+    fig.update_yaxes(title_text=unidad.capitalize(), rangemode="tozero")
+    fig.update_xaxes(tickformat="%m/%Y" if mensual else "%d/%m")
+
+    def ajustar(f):
+        f.update_traces(line_width=1.5)
+        f.update_layout(hovermode="x unified", margin_b=84)
+    mostrar(fig, 300, titulo, ajustar)
+
+
+def presencia_por_clase(registros: pd.DataFrame) -> pd.DataFrame:
+    """De registros_df (alumno x clase) a una fila por clase: presentes, inscriptos y % de presencia."""
+    columnas = ["clase_id", "fecha", "tema", "presentes", "inscriptos", "pct"]
+    if registros.empty:
+        return pd.DataFrame(columns=columnas)
+    tabla = (registros.groupby("clase_id")
+             .agg(fecha=("fecha", "first"), tema=("tema", "first"), presentes=("presente", "sum"),
+                  inscriptos=("presente", "size")).reset_index())
+    tabla["presentes"] = tabla["presentes"].astype(int)
+    tabla["pct"] = 100 * tabla["presentes"] / tabla["inscriptos"].clip(lower=1)
+    return tabla[columnas]

@@ -8,7 +8,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from core.reportes import excel_bytes
+from core.reportes import METODOS_REGISTRO, excel_bytes
 from models.asistencia import RegistroAsistencia, ResultadoMarcado
 from models.institucion import opcion
 from models.materia import Materia
@@ -36,6 +36,11 @@ from views.styles import (
 
 ESTADOS = {"presente": "Presente", "tarde": "Tarde", "justificado": "Justificado", "ausente": "Ausente"}
 MINUTOS_ENLACE = 10
+
+
+def _metodo(metodo) -> str | None:
+    """«qr_clase» → «QR de clase», etc. Sin registro (ausente) queda vacío."""
+    return METODOS_REGISTRO.get(metodo, str(metodo).replace("_", " ").capitalize()) if isinstance(metodo, str) else None
 AVISO_CAMARA_PIN = ("Si el navegador pide permiso, elegí «Permitir». Si en el celular no abre, "
                     "usá el PIN de 6 dígitos que muestra tu docente.")
 AVISO_CAMARA_CODIGO = ("Si el navegador pide permiso, elegí «Permitir». Si en el celular no abre, "
@@ -321,20 +326,21 @@ def _tab_historial(materias: list[Materia], df: pd.DataFrame, estudiante: Estudi
         graficos.tendencia(serie, "fecha", "acumulado", "materia" if serie["materia"].nunique() > 1 else None,
                            min(m.umbral for m in materias), "Evolución de tu asistencia acumulada")
     with g2:
-        estados = df["estado"].map(graficos.ESTADOS_ASISTENCIA).value_counts()
-        graficos.dona({e: int(estados.get(e, 0)) for e in graficos.COLORES_ESTADO_ASISTENCIA},
-                      graficos.COLORES_ESTADO_ASISTENCIA, "Tus clases, en resumen", unidad="clases",
-                      centro=f"{100 * estados.get('Presente', 0) / max(1, estados.sum()):.0f}%", detalle="presente")
+        graficos.estados_por_periodo(df, "Tus clases semana a semana")
 
     with st.expander("Detalle clase por clase"):
         detalle = df.sort_values("fecha", ascending=False)
         tabla_html(
             [{"fecha": pd.to_datetime(f.fecha).strftime("%d/%m/%Y"), "materia": f.materia,
-              "estado": ESTADOS.get(f.estado, f.estado),
+              "estado": ESTADOS.get(f.estado, f.estado), "metodo": _metodo(f.metodo),
               "hora": f.registrado_en[11:16] if isinstance(f.registrado_en, str) else None} for f in detalle.itertuples()],
-            {"fecha": "Fecha", "materia": "Materia", "estado": "Estado", "hora": "Hora"},
+            {"fecha": "Fecha", "materia": "Materia", "estado": "Estado", "metodo": "Cómo se registró", "hora": "Hora"},
         )
-        exportar = detalle[["fecha", "materia", "tema", "estado", "metodo", "registrado_en"]]
+        exportar = pd.DataFrame({
+            "Fecha": pd.to_datetime(detalle["fecha"]).dt.strftime("%d/%m/%Y"), "Materia": detalle["materia"],
+            "Tema": detalle["tema"], "Estado": detalle["estado"].map(ESTADOS).fillna(detalle["estado"]),
+            "Cómo se registró": detalle["metodo"].map(_metodo), "Hora": detalle["registrado_en"].map(
+                lambda v: v[11:16] if isinstance(v, str) else None)})
         c1, c2 = st.columns(2)
         c1.download_button("Mi historial (CSV)", exportar.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"mi_historial_{estudiante.dni}.csv", mime="text/csv", width="stretch",

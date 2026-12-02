@@ -478,11 +478,18 @@ def _historial_clases(materia: Materia) -> None:
     if clases.empty:
         return
     st.markdown("##### Clases anteriores")
-    tabla_html(
-        [{"fecha": pd.to_datetime(f.fecha).strftime("%d/%m/%Y"), "tema": f.tema or None, "presentes": f.presentes,
-          "estado": "Abierta" if f.abierta else "Cerrada"} for f in clases.itertuples()],
-        {"fecha": "Fecha", "tema": "Tema", "presentes": "Presentes", "estado": "Estado"},
-    )
+    with st.container():
+        graficos.clase_a_clase(graficos.presencia_por_clase(Materia.registros_df([materia.id])),
+                               "Presencia clase a clase", materia.umbral)
+        st.caption("Cada punto es una clase: el porcentaje de alumnos inscriptos que estuvo presente "
+                   "(incluye tarde y justificado).")
+    with st.container():
+        tabla_html(
+            [{"fecha": pd.to_datetime(f.fecha).strftime("%d/%m/%Y"), "tema": f.tema or None, "presentes": f.presentes,
+              "estado": "Abierta" if f.abierta else "Cerrada"} for f in clases.itertuples()],
+            {"fecha": "Fecha", "tema": "Tema", "presentes": "Presentes", "estado": "Estado"},
+            clave=f"doc_clases_{materia.id}",
+        )
     cerradas = clases[clases["abierta"] == 0]
     if not cerradas.empty:
         opciones = {int(f.id): pd.to_datetime(f.fecha).strftime("%d/%m/%Y") + (f" · {f.tema}" if f.tema else "")
@@ -656,11 +663,7 @@ def _tab_historial(materia: Materia, materias: list[Materia]) -> None:
         graficos.tendencia(semanal, "semana", "asistencia", "materia" if multi else None, materia.umbral,
                            "Evolución semanal de la asistencia")
     with c2:
-        estados = df["estado"].map(graficos.ESTADOS_ASISTENCIA).value_counts()
-        graficos.dona({e: int(estados.get(e, 0)) for e in graficos.COLORES_ESTADO_ASISTENCIA},
-                      graficos.COLORES_ESTADO_ASISTENCIA, "Registros por estado",
-                      detalle="presentes", centro=f"{100 * estados.get('Presente', 0) / max(1, estados.sum()):.0f}%",
-                      unidad="registros")
+        graficos.estados_por_periodo(df, "Estados por semana", unidad="registros")
     c3, c4 = st.columns(2)
     with c3:
         graficos.histograma(ranking["pct_asistencia"], materia.umbral, materia.umbral_promocion,

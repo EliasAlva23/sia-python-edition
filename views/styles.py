@@ -505,10 +505,24 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
 .sia-login-marca a, .sia-login-marca [data-testid="stHeaderActionElements"] {{ display: none !important; }}
 /* Pantalla de acceso completa sin scroll en escritorio: márgenes compactos y el pie pegado a la tarjeta. */
 .block-container:has(.st-key-sia_login) {{ padding-top: clamp(.6rem, 2.2vh, 1.6rem) !important;
-  padding-bottom: .6rem !important; }}
+  padding-bottom: clamp(.6rem, 2.2vh, 1.6rem) !important; min-height: 100dvh; display: flex; flex-direction: column; }}
+/* Centrado con márgenes automáticos (no «justify-content: center»): si el contenido es más alto que la pantalla
+   no se corta arriba, simplemente se desplaza. */
+.block-container:has(.st-key-sia_login) > [data-testid="stVerticalBlock"] {{ flex: 0 0 auto; margin-block: auto; }}
+@media (max-width: 768px) {{ .block-container:has(.st-key-sia_login) {{ min-height: 0; display: block; }} }}
 .block-container:has(.st-key-sia_login) .sia-pie {{ margin-top: clamp(.5rem, 1.6vh, 1.1rem); padding-top: .5rem;
   border-top: 0; }}
-.st-key-sia_login {{ margin-top: max(0px, calc((100dvh - 720px) / 2)) !important; }}
+.st-key-sia_login {{ margin-top: 0 !important; }}
+@media (min-width: 769px) {{
+  /* En pantallas altas la tarjeta crece con la ventana (hasta 700 px) y el formulario queda centrado adentro. */
+  .st-key-sia_login {{ min-height: min(70dvh, 700px); }}
+  .st-key-sia_login > [data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"]) {{ flex: 1 1 auto;
+    display: flex; flex-direction: column; }}
+  .st-key-sia_login > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {{ flex: 1 1 auto; }}
+  .st-key-sia_login [data-testid="stColumn"]:has(.st-key-sia_login_form) > [data-testid="stVerticalBlock"],
+  .st-key-sia_login [data-testid="stLayoutWrapper"]:has(> .st-key-sia_login_form) {{ height: 100%; }}
+  .st-key-sia_login_form {{ justify-content: center; height: 100%; }}
+}}
 .st-key-sia_login_form {{ padding: clamp(1.1rem, 3vh, 2rem) clamp(1.4rem, 4vw, 3.2rem) clamp(1rem, 2.6vh, 1.8rem);
   gap: clamp(.35rem, 1.1vh, .7rem); }}
 .st-key-sia_login .sia-login-titulo h3 {{ font-size: clamp(1.6rem, 3.4vh, 2.05rem) !important; }}
@@ -738,6 +752,11 @@ a[href*="share.streamlit.io/user/"], iframe[title="streamlit_badge"] {
 .sia-qr-vivo .barra span { display: block; height: 100%; width: 100%; background: currentColor; opacity: .7;
   transition: width .2s linear; }
 .sia-qr-vivo .etiqueta { font-size: .85rem; opacity: .8; margin-top: .3rem; }
+/* Aviso de Google Drive no configurado: caja a todo el ancho, el texto se acomoda sin recortes. */
+.sia-aviso-drive { margin: .35rem 0 .2rem; padding: .7rem .9rem; border-radius: 12px; font-size: .9rem; line-height: 1.5;
+  border: 1px solid var(--border, rgba(127, 127, 127, .3)); border-left: 4px solid #2a78d6;
+  background: color-mix(in srgb, #2a78d6 8%, transparent); color: inherit; white-space: normal; overflow-wrap: anywhere; }
+.sia-aviso-drive b { font-weight: 700; }
 /* Justificativos: la fila de títulos sobra en celulares (cada fila ya se apila como tarjeta). */
 @media (max-width: 640px) { [class*="st-key-sia_jus_cab_"] { display: none !important; } }
 """

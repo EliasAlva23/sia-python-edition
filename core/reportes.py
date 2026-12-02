@@ -24,6 +24,7 @@ _REEMPLAZOS = {"—": "-", "–": "-", "“": '"', "”": '"', "‘": "'", "’"
 _ESTADOS = {"presente": "Presente", "tarde": "Tarde", "justificado": "Justificado", "ausente": "Ausente"}
 _METODOS = {"qr_credencial": "QR credencial", "qr_clase": "QR de clase", "pin": "PIN", "manual": "Manual",
             "preceptoria": "Preceptoría", "justificativo": "Justificativo"}
+METODOS_REGISTRO = _METODOS  # nombres amigables de cómo se registró cada presente (también para vistas)
 AZUL_NOCHE = (0, 52, 103)
 AZUL = (52, 111, 176)
 LAVANDA_SUAVE = (238, 240, 250)

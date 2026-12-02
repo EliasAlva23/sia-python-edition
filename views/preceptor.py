@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from core import validaciones as val
-from core.reportes import nombre_reporte_clase, pdf_reporte_clase
+from core.reportes import METODOS_REGISTRO, nombre_reporte_clase, pdf_reporte_clase
 from core.tiempo import hoy
 from models import asistencia_docente, cuentas, demo
 from models import justificativo as jus
@@ -338,17 +338,6 @@ def _consultar_persona(institucion: Institucion) -> None:
         _historial_docente(institucion, elegido)
 
 
-def _dona_estados(estados: pd.Series, titulo: str, unidad: str) -> None:
-    """Resumen visual de presentes, tardes, justificadas y ausencias."""
-    conteo = estados.map(graficos.ESTADOS_ASISTENCIA).value_counts()
-    presentes = conteo.reindex(["Presente", "Tarde", "Justificado"]).fillna(0).sum()
-    col, _ = st.columns([1, 1.4])
-    with col:
-        graficos.dona({e: int(conteo.get(e, 0)) for e in graficos.COLORES_ESTADO_ASISTENCIA},
-                      graficos.COLORES_ESTADO_ASISTENCIA, titulo, unidad=unidad,
-                      centro=f"{100 * presentes / max(1, conteo.sum()):.0f}%", detalle="asistencia")
-
-
 def _historial_alumno(institucion: Institucion, estudiante_id: int) -> None:
     materias = Materia.de_estudiante(estudiante_id, institucion.id, incluir_archivadas=True)
     df = Materia.registros_df([m.id for m in materias], estudiante_id=estudiante_id)
@@ -367,10 +356,21 @@ def _historial_alumno(institucion: Institucion, estudiante_id: int) -> None:
         nombres = {m.id: m.nombre for m in materias}
         materia_id = st.selectbox("Historial de la materia", list(nombres), format_func=nombres.get, key="pre_hist_al_mat")
         registros = df.loc[df["materia_id"] == materia_id, ["fecha", "tema", "estado", "metodo"]].copy()
-        _dona_estados(registros["estado"], f"Clases de {nombres[materia_id]}", "clases")
+        umbral = next(m.umbral for m in materias if m.id == materia_id)
+        g1, g2 = st.columns(2)
+        with g1:
+            graficos.trayectoria(registros, f"Recorrido en {nombres[materia_id]}", umbral)
+        with g2:
+            graficos.estados_por_periodo(df, "Todas sus materias, semana a semana")
+        st.caption("Izquierda: cómo fue cambiando su asistencia acumulada, con cada clase pintada según su estado. "
+                   "Derecha: cuántas clases tuvo con cada estado en cada semana.")
+        registros = registros.sort_values("fecha", ascending=False)
+        registros["fecha"] = pd.to_datetime(registros["fecha"]).dt.strftime("%d/%m/%Y")
         registros["estado"] = registros["estado"].map(NOMBRE_ESTADO)
-        tabla_html(registros.sort_values("fecha", ascending=False).to_dict("records"),
-                   {"fecha": "Fecha", "tema": "Tema", "estado": "Estado", "metodo": "Registro"},
+        registros["metodo"] = registros["metodo"].map(
+            lambda m: METODOS_REGISTRO.get(m, str(m).replace("_", " ").capitalize()) if isinstance(m, str) else None)
+        tabla_html(registros.to_dict("records"),
+                   {"fecha": "Fecha", "tema": "Tema", "estado": "Estado", "metodo": "Cómo se registró"},
                    clave=f"pre_hist_al_{estudiante_id}_{materia_id}")
 
 
@@ -380,7 +380,14 @@ def _historial_docente(institucion: Institucion, docente_id: int) -> None:
     if historial.empty:
         st.caption("Todavía no hay registros de asistencia docente.")
     else:
-        _dona_estados(historial["estado"], "Asistencia del docente", "registros")
+        g1, g2 = st.columns(2)
+        with g1:
+            graficos.trayectoria(historial, "Asistencia del docente, registro a registro",
+                                 etiqueta="Asistencia acumulada del docente")
+        with g2:
+            graficos.estados_por_periodo(historial, "Registros por semana", unidad="registros")
+        historial = historial.copy()
+        historial["fecha"] = pd.to_datetime(historial["fecha"]).dt.strftime("%d/%m/%Y")
         historial["estado"] = historial["estado"].map(NOMBRE_ESTADO)
         tabla_html(historial.to_dict("records"), {"fecha": "Fecha", "materia": "Materia", "estado": "Estado"},
                    clave=f"pre_hist_doc_{docente_id}")
@@ -392,6 +399,13 @@ def _historial_docente(institucion: Institucion, docente_id: int) -> None:
         if clases.empty:
             st.caption("Esta materia todavía no tiene clases registradas.")
         else:
-            clases["estado"] = clases["abierta"].map({1: "Abierta", 0: "Cerrada"})
-            tabla_html(clases.to_dict("records"), {"fecha": "Fecha", "tema": "Tema", "estado": "Estado"},
-                       clave=f"pre_clases_{materia_id}")
+            with st.container():
+                graficos.clase_a_clase(graficos.presencia_por_clase(Materia.registros_df([materia_id])),
+                                       f"Presencia clase a clase · {materias[materia_id].nombre}",
+                                       materias[materia_id].umbral)
+            with st.container():
+                clases["estado"] = clases["abierta"].map({1: "Abierta", 0: "Cerrada"})
+                clases["fecha"] = pd.to_datetime(clases["fecha"]).dt.strftime("%d/%m/%Y")
+                tabla_html(clases.to_dict("records"),
+                           {"fecha": "Fecha", "tema": "Tema", "presentes": "Presentes", "estado": "Estado"},
+                           clave=f"pre_clases_{materia_id}")

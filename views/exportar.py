@@ -7,8 +7,11 @@ import streamlit as st
 from core.drive import drive_configurado, subir_archivo
 from core.reportes import excel_bytes
 
-_AYUDA_DRIVE = ("Para habilitarlo, quien administra la app debe cargar las credenciales de Google Drive en los "
-                "Secrets (ver docs/ARQUITECTURA.md, sección Google Drive).")
+AVISO_DRIVE = (
+    "<b>El envío a Google Drive todavía no está activado.</b> Para usarlo, quien administra SIA tiene que vincular "
+    "una cuenta de Google de la institución y elegir la carpeta compartida donde se guardarán los reportes. "
+    "Mientras tanto, descargá el Excel y subilo a Drive desde tu computadora."
+)
 
 
 def planilla_asistencia(registros: pd.DataFrame, fechas: list[str], materias: dict[int, str]) -> pd.DataFrame:
@@ -25,7 +28,8 @@ def planilla_asistencia(registros: pd.DataFrame, fechas: list[str], materias: di
 
 def boton_drive(nombre: str, contenido: bytes, clave: str, etiqueta: str = "☁️ Enviar a Google Drive") -> None:
     if not drive_configurado():
-        st.button(etiqueta, key=clave, disabled=True, width="stretch", help=_AYUDA_DRIVE)
+        # Sin tooltip: el motivo se explica en un aviso a todo el ancho debajo de los botones (aviso_drive).
+        st.button(etiqueta, key=clave, disabled=True, width="stretch")
         return
     if st.button(etiqueta, key=clave, width="stretch", help="Guarda una copia en la carpeta institucional de Drive."):
         with st.spinner("Enviando a Google Drive…"):
@@ -50,3 +54,10 @@ def exportaciones(nombre_base: str, hojas: dict[str, pd.DataFrame], clave: str, 
                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with drive:
         boton_drive(f"{nombre_base}.xlsx", xlsx, f"{clave}_drive")
+    aviso_drive()
+
+
+def aviso_drive() -> None:
+    """Explica, en una caja a todo el ancho que no se recorta, por qué el envío a Drive no está disponible."""
+    if not drive_configurado():
+        st.markdown(f'<div class="sia-aviso-drive" role="note">{AVISO_DRIVE}</div>', unsafe_allow_html=True)

@@ -198,8 +198,10 @@ def _resumen(inst: Institucion) -> None:
             titulo="Docentes: asistencia de sus alumnos y " + ("su propia asistencia" if con_propia else "clases dictadas"),
             etiqueta_x="Asistencia de sus alumnos", etiqueta_y="Asistencia del docente" if con_propia else "Clases dictadas",
             sufijo_y="%" if con_propia else "", umbral_x=inst.umbral_regular,
-            ayuda="Cada punto es un docente; cuanto más grande, más clases dictó. Los puntos a la izquierda de la línea "
-                  "tienen alumnos por debajo de la regularidad.")
+            guia=True,
+            ayuda="Cada punto es un docente; cuanto más grande, más clases dictó. La línea punteada marca la tendencia "
+                  "general: los puntos por encima o por debajo se apartan de ella. A la izquierda de la línea vertical, "
+                  "sus alumnos están por debajo de la regularidad.")
     tabla_html(
         [{"docente": f.docente, "carreras": f.carreras or None, "materias": f.materias, "clases": f.clases,
           "asistencia": (mini_barra(f.asistencia, tono_porcentaje(f.asistencia, inst.umbral_regular))
