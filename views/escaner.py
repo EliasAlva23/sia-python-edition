@@ -16,26 +16,39 @@ from __future__ import annotations
 
 import streamlit as st
 
+from views.styles import modo_oscuro
+
 _HTML = """
 <div class="sia-esc">
+  <ol class="pasos">
+    <li>Si el navegador te pregunta, tocá <b>«Permitir»</b> para usar la cámara.</li>
+    <li>Apuntá al código QR y mantenelo dentro del recuadro.</li>
+    <li>Se lee solo: no hace falta sacar foto ni tocar nada.</li>
+  </ol>
   <div class="barra">
-    <select class="camara" aria-label="Elegir cámara"></select>
-    <button type="button" class="alternar">Pausar</button>
+    <label class="etiqueta-camara" hidden>Cámara
+      <select class="camara" aria-label="Elegir cámara"></select>
+    </label>
+    <button type="button" class="alternar">Pausar cámara</button>
   </div>
   <div class="visor">
     <video playsinline muted></video>
     <div class="mira"></div>
   </div>
-  <div class="estado" role="status">Preparando cámara…</div>
+  <div class="estado" role="status">Preparando la cámara…</div>
   <button type="button" class="reintentar" hidden>Reintentar</button>
 </div>
 """
 
 _CSS = """
-.sia-esc { font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif; max-width: 100%; }
-.barra { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
-.camara { flex: 1 1 180px; min-width: 0; max-width: 100%; padding: .45rem .6rem; border-radius: 6px;
-  border: 1px solid #D1D5DB; background: #fff; color: #111827; font: inherit; font-size: .9rem; }
+.sia-esc { font-family: 'Anek Devanagari', system-ui, sans-serif; max-width: 100%; }
+.pasos { margin: 0 0 .6rem; padding-left: 1.3rem; color: #26344A; font-size: .95rem; line-height: 1.45; }
+.pasos li { margin: .1rem 0; }
+.barra { display: flex; gap: .5rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: .5rem; }
+.etiqueta-camara { flex: 1 1 200px; min-width: 0; display: grid; gap: .2rem; font-size: .85rem; font-weight: 600; color: #26344A; }
+.etiqueta-camara[hidden] { display: none; }
+.camara { width: 100%; min-width: 0; max-width: 100%; padding: .5rem .6rem; border-radius: 8px;
+  border: 1px solid #73897D; background: #fff; color: #111827; font: inherit; font-size: .95rem; font-weight: 400; }
 button { border-radius: 6px; border: 1px solid #D1D5DB; background: #fff; color: #111827; padding: .45rem .9rem;
   font: inherit; font-size: .9rem; font-weight: 500; cursor: pointer; }
 button:hover { background: #F1F3F6; }
@@ -49,6 +62,11 @@ video { width: 100%; height: 100%; object-fit: cover; display: block; }
   border-radius: 6px; padding: .5rem .7rem; overflow-wrap: anywhere; }
 .estado.error { background: #FDF2F2; border-left-color: #d03b3b; color: #7f1d1d; }
 .reintentar { margin-top: .5rem; }
+.sia-esc.oscuro .pasos, .sia-esc.oscuro .etiqueta-camara { color: #E1E8EF; }
+.sia-esc.oscuro .camara, .sia-esc.oscuro button { background: #101A2B; color: #EEF0EC; border-color: #667E94; }
+.sia-esc.oscuro button:hover { background: #1D3147; }
+.sia-esc.oscuro .estado { background: #1D3147; color: #E1E8EF; border-left-color: #B8C7D5; }
+.sia-esc.oscuro .estado.error { background: #3A1E24; color: #FFD7D7; border-left-color: #FFA9A9; }
 """
 
 _JS = """
@@ -61,6 +79,8 @@ export default function (component) {
   const btnAlternar = raiz.querySelector('.alternar');
   const btnReintentar = raiz.querySelector('.reintentar');
   const opciones = data || {};
+  const etiquetaCamara = raiz.querySelector('.etiqueta-camara');
+  raiz.classList.toggle('oscuro', !!opciones.oscuro);
   const CLAVE = 'sia_camara_' + (opciones.perfil || 'general');
   const ESPERA = opciones.espera_ms || 4000;
   const canvas = document.createElement('canvas');
@@ -90,28 +110,49 @@ export default function (component) {
     if (timer) { clearTimeout(timer); timer = null; }
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   }
+  // Los navegadores nombran las cámaras en inglés y con jerga técnica («camera2 0, facing back»,
+  // «Back Ultra Wide Camera»): se traducen a nombres simples en español.
+  function nombresCamaras(camaras) {
+    const cuenta = {};
+    return camaras.map((c, i) => {
+      const l = (c.label || '').toLowerCase();
+      let tipo = 'Cámara ' + (i + 1);
+      if (/back|rear|environment|trasera|posterior/.test(l)) tipo = 'Cámara trasera';
+      else if (/front|user|frontal|facetime|selfie|delantera/.test(l)) tipo = 'Cámara frontal';
+      else if (/webcam|integrated|integrada|built-in|usb|hd camera|camera|cámara/.test(l)) tipo = 'Cámara de la computadora';
+      let extra = '';
+      if (/ultra|wide|gran angular/.test(l)) extra = ' (gran angular)';
+      else if (/tele|zoom/.test(l)) extra = ' (zoom)';
+      else if (/dual|triple/.test(l)) extra = ' (combinada)';
+      const base = tipo + extra;
+      cuenta[base] = (cuenta[base] || 0) + 1;
+      return { base, n: cuenta[base] };
+    }).map(x => cuenta[x.base] > 1 ? x.base + ' ' + x.n : x.base);
+  }
   async function listarCamaras(actual) {
     const camaras = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const nombres = nombresCamaras(camaras);
     select.innerHTML = '';
     camaras.forEach((c, i) => {
       const o = document.createElement('option');
-      o.value = c.deviceId; o.textContent = c.label || ('Cámara ' + (i + 1));
+      o.value = c.deviceId; o.textContent = nombres[i]; o.title = c.label || '';
       select.appendChild(o);
     });
     if (actual) select.value = actual;
-    select.hidden = camaras.length < 2;
+    etiquetaCamara.hidden = camaras.length < 2;
   }
   function mensajeError(e) {
     const tipo = e && e.name;
     const textos = {
-      NotAllowedError: 'Permiso de cámara denegado. Habilitalo en el candado de la barra de direcciones y tocá Reintentar.',
-      SecurityError: 'El navegador bloqueó la cámara: la app tiene que abrirse con https.',
-      NotFoundError: 'No se encontró ninguna cámara conectada.',
-      NotReadableError: 'La cámara está siendo usada por otra aplicación (Zoom, Meet, otra pestaña). Cerrala y tocá Reintentar.',
-      OverconstrainedError: 'La cámara elegida ya no está disponible. Elegí otra de la lista.',
-      AbortError: 'La cámara no respondió. Tocá Reintentar.',
+      NotAllowedError: 'No se dio permiso para usar la cámara. Para habilitarlo: tocá el candado que está al lado de la ' +
+        'dirección de la página, buscá «Cámara», elegí «Permitir» y después tocá «Reintentar». Mientras tanto podés usar el PIN.',
+      SecurityError: 'El navegador no deja usar la cámara en esta dirección. Abrí la app desde el enlace oficial (empieza con https) o usá el PIN.',
+      NotFoundError: 'No encontramos ninguna cámara en este dispositivo. Usá el PIN o el ingreso manual.',
+      NotReadableError: 'Otra aplicación está usando la cámara (por ejemplo, Zoom, Meet o WhatsApp). Cerrala y tocá «Reintentar».',
+      OverconstrainedError: 'La cámara elegida ya no está disponible. Elegí otra en la lista «Cámara».',
+      AbortError: 'La cámara tardó en responder. Tocá «Reintentar».',
     };
-    return textos[tipo] || ('No se pudo abrir la cámara (' + (tipo || 'error desconocido') + ').');
+    return textos[tipo] || 'No se pudo abrir la cámara. Tocá «Reintentar»; si sigue sin funcionar, usá el PIN o el ingreso manual.';
   }
   async function abrir(deviceId) {
     const base = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -130,7 +171,7 @@ export default function (component) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       estado('Este navegador no permite usar la cámara. Usá el PIN o el ingreso manual.', true); return;
     }
-    estado('Iniciando cámara…');
+    estado('Abriendo la cámara… Si aparece un aviso del navegador, tocá «Permitir».');
     try {
       let guardada = null; try { guardada = localStorage.getItem(CLAVE); } catch (e) {}
       stream = await abrir(deviceId || guardada);
@@ -141,8 +182,8 @@ export default function (component) {
       try { if (actual) localStorage.setItem(CLAVE, actual); } catch (e) {}
       await listarCamaras(actual);
       await prepararDecodificador();
-      pausado = false; btnAlternar.textContent = 'Pausar';
-      estado(detector ? 'Apuntá la cámara al código QR.' : 'Apuntá la cámara al código QR (lector compatible).');
+      pausado = false; btnAlternar.textContent = 'Pausar cámara';
+      estado('Cámara lista. Apuntá al código QR y mantenelo dentro del recuadro.');
       bucle();
     } catch (e) {
       detener();
@@ -175,7 +216,7 @@ export default function (component) {
     ultimo = texto; ultimoTs = ahora; contador += 1;
     raiz.classList.add('leido'); setTimeout(() => raiz.classList.remove('leido'), 600);
     if (navigator.vibrate) navigator.vibrate(60);
-    estado('Código leído. Procesando…');
+    estado('¡Código leído! Registrando…');
     setTriggerValue('codigo', { texto: texto, n: contador, ts: ahora });
   }
 
@@ -183,7 +224,7 @@ export default function (component) {
   btnReintentar.addEventListener('click', () => iniciar(select.value || null));
   btnAlternar.addEventListener('click', () => {
     if (pausado || !stream) { iniciar(select.value || null); }
-    else { pausado = true; detener(); btnAlternar.textContent = 'Reanudar'; estado('Cámara en pausa.'); }
+    else { pausado = true; detener(); btnAlternar.textContent = 'Reanudar cámara'; estado('Cámara en pausa. Tocá «Reanudar cámara» para seguir leyendo.'); }
   });
   iniciar(null);
   return () => { vivo = false; detener(); };
@@ -201,7 +242,7 @@ def escaner_qr(clave: str, perfil: str = "general", preferir: str = "environment
     """Muestra el escáner y devuelve el texto de un QR recién leído (una sola vez por lectura)."""
     resultado = _componente(
         key=f"escaner_{clave}",
-        data={"perfil": perfil, "preferir": preferir, "espera_ms": 8000},
+        data={"perfil": perfil, "preferir": preferir, "espera_ms": 8000, "oscuro": modo_oscuro()},
         on_codigo_change=_sin_accion,
     )
     valor = getattr(resultado, "codigo", None)

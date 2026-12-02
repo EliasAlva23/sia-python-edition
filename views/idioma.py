@@ -56,6 +56,8 @@ TEXTOS = {
     "Switch camera": "Cambiar de cámara",
     "This app would like to use your camera.": "SIA necesita usar tu cámara.",
     "Learn how to allow access.": "Mirá cómo permitir el acceso.",
+    "Uploading...": "Subiendo…",
+    "Snapshot": "Foto",
     # imágenes, código y descargas
     "Fullscreen": "Pantalla completa",
     "View fullscreen": "Ver en pantalla completa",

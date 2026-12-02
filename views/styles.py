@@ -2,7 +2,7 @@
 
 Principios: fondo claro suave (#EEF0EC), superficies apenas teñidas (nunca blanco puro), texto en azul marino
 profundo (#142033), un color de acento (el primario de cada institución), bordes definidos, indicadores en tarjetas
-circulares y tipografía Plus Jakarta Sans (con Inter y la fuente del sistema como respaldo). Las formas orgánicas en
+circulares y tipografía Anek Devanagari (con la fuente del sistema como respaldo). Las formas orgánicas en
 degradé se reservan para la pantalla de acceso y, muy sutiles, para el encabezado de cada panel. Los colores y el logo se toman de la institución
 activa (`configurar_tema`); si no hay ninguna, se usan los valores por defecto de SIA.
 """
@@ -40,7 +40,7 @@ PALETAS = {
 }
 PRIMARIO_DEFECTO = ACERO
 SECUNDARIO_DEFECTO = VERDE_AZULADO
-FUENTE = "'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+FUENTE = "'Anek Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 # Compatibilidad con módulos anteriores (constantes de la institución inicial)
 INSTITUCION = "Instituto de Educación Superior N° 11"
@@ -110,6 +110,17 @@ def _acento_contraste(color: str, fondo: str, destino: str) -> str:
         if contraste(candidato, fondo) >= 4.5:
             return candidato
     return destino
+
+
+def acento_tema(color: str, oscuro: bool) -> tuple[str, str]:
+    """(acento, texto sobre el acento) que usa la interfaz para un color institucional en cada modo.
+
+    Conserva el tono elegido mientras se lea bien: en modo claro lo oscurece hacia el marino y en modo oscuro lo
+    aclara, hasta lograr un contraste de al menos 4,5:1 (WCAG AA) con el fondo."""
+    if oscuro:
+        acento = _aclarar_para_oscuro(color)
+        return acento, tinta_sobre(acento)
+    return _acento_contraste(color, "#C4D8CE", MARINO), "#FFFFFF"
 
 
 def fondo_marca(color: str) -> str:
@@ -194,28 +205,28 @@ def _variables() -> str:
     t = tema()
     primario, secundario = t["primario"], t["secundario"]
     if modo_oscuro():
-        acento = _aclarar_para_oscuro(primario)
-        apoyo = _aclarar_para_oscuro(secundario)
+        acento, tinta = acento_tema(primario, True)
+        apoyo = acento_tema(secundario, True)[0]
         return f"""
   color-scheme: dark;
   --bg: #0C1420; --surface: #142033; --surface-2: #1D3147; --campo: #101A2B; --border: #3B536D;
   --border-fuerte: #667E94; --ink: #EEF0EC; --ink-2: #E1E8EF; --muted: #B8C7D5; --track: #304761;
   --sidebar-a: #20374F; --sidebar-b: #172A3F;
-  --primary: {acento}; --primary-ink: {tinta_sobre(acento)}; --primary-soft: {mezclar(acento, SUPERFICIE_OSCURA, 0.8)};
+  --primary: {acento}; --primary-ink: {tinta}; --primary-soft: {mezclar(acento, SUPERFICIE_OSCURA, 0.8)};
   --primary-hover: {mezclar(acento, '#FFFFFF', 0.12)}; --secondary: {apoyo};
   --marca: {fondo_marca(primario)}; --grid: #26364F; --oliva: #A3B35A; --tinte-fondo: 12%;
   --critico: #FFA9A9; --advertencia: #FFE099; --bueno: #9EE4A9; --info: #A8D2FF;
   --sombra: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px -16px rgba(0, 0, 0, .6);
   --sombra-alta: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 18px 34px -18px rgba(0, 0, 0, .8);
 """
-    acento = _acento_contraste(primario, "#C4D8CE", MARINO)
-    apoyo = _acento_contraste(secundario, "#C4D8CE", MARINO)
+    acento, tinta = acento_tema(primario, False)
+    apoyo = acento_tema(secundario, False)[0]
     return f"""
   color-scheme: light;
   --bg: #DCE7E1; --surface: #E6EBE1; --surface-2: #D5E2DC; --campo: #EEF0EC; --border: #ACBEB5;
   --border-fuerte: #73897D; --ink: {MARINO}; --ink-2: #26344A; --muted: #405365; --track: #B7CAC1;
   --sidebar-a: #C4D8CE; --sidebar-b: #D3E1D0;
-  --primary: {acento}; --primary-ink: #FFFFFF; --primary-soft: {mezclar(acento, '#EEF0EC', 0.88)};
+  --primary: {acento}; --primary-ink: {tinta}; --primary-soft: {mezclar(acento, '#EEF0EC', 0.88)};
   --primary-hover: {mezclar(acento, MARINO, 0.25)}; --secondary: {apoyo};
   --marca: {fondo_marca(primario)}; --grid: #BCD0C6; --oliva: {OLIVA}; --tinte-fondo: 25%;
   --critico: #94252F; --advertencia: #6A4904; --bueno: #215E38; --info: #1D5385;
@@ -226,7 +237,7 @@ def _variables() -> str:
 
 _CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Anek+Devanagari:wght@400;500;600;700;800&display=swap');
 :root, .stApp {{ {variables}
   --radio: 14px; --radio-chico: 10px; }}
 
@@ -236,11 +247,15 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 [data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"], [role="tab"], [role="option"] {{
   font-family: {fuente} !important; -webkit-font-smoothing: antialiased;
 }}
-.stApp h1, .stApp h2, .stApp h3, .stApp h4 {{ font-weight: 700 !important; letter-spacing: -0.015em; }}
-.stApp p, .stApp li {{ line-height: 1.6; font-size: 1rem; }}
-[data-testid="stMarkdownContainer"] h3 {{ font-size: 1.3rem; margin-top: .7rem; }}
-[data-testid="stMarkdownContainer"] h4 {{ font-size: 1.12rem; margin-top: .5rem; }}
-[data-testid="stMarkdownContainer"] h5 {{ font-size: 1rem; font-weight: 650; }}
+.stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea {{ font-weight: 400; }}
+/* Jerarquía con pesos de Anek Devanagari: títulos 800/700, subtítulos 600, pestañas 600-700, texto 400. */
+.stApp h1 {{ font-weight: 800 !important; letter-spacing: -0.01em; }}
+.stApp h2, .stApp h3 {{ font-weight: 700 !important; letter-spacing: -0.005em; }}
+.stApp h4, .stApp h5, .stApp h6 {{ font-weight: 600 !important; }}
+.stApp p, .stApp li {{ line-height: 1.6; font-size: 1.04rem; }}
+[data-testid="stMarkdownContainer"] h3 {{ font-size: 1.38rem; margin-top: .7rem; }}
+[data-testid="stMarkdownContainer"] h4 {{ font-size: 1.18rem; margin-top: .5rem; }}
+[data-testid="stMarkdownContainer"] h5 {{ font-size: 1.05rem; }}
 
 /* Base */
 .stApp, [data-testid="stAppViewContainer"] {{ color: var(--ink); background:
@@ -350,6 +365,11 @@ input::placeholder, textarea::placeholder {{ color: var(--muted) !important; -we
   background-color: var(--primary); border-color: var(--primary); color: var(--primary-ink);
 }}
 [data-testid="stCheckbox"] label:has(input:checked) svg {{ color: var(--primary-ink); }}
+/* Interruptores (modo oscuro, activar cámara…): riel visible también apagado y en modo oscuro */
+[data-testid="stCheckbox"] label:has(input[role="switch"]) > div:first-of-type {{
+  background: var(--track) !important; box-shadow: inset 0 0 0 1px var(--border-fuerte); }}
+[data-testid="stCheckbox"] label:has(input[role="switch"]:checked) > div:first-of-type {{
+  background: var(--primary) !important; box-shadow: none; }}
 [data-testid="stProgress"] [role="progressbar"] {{ background: var(--track) !important; }}
 [data-testid="stProgress"] [role="progressbar"] > div {{ background: var(--primary) !important; }}
 
@@ -423,10 +443,50 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
   background: transparent !important; border: none !important; border-bottom: 2px solid transparent !important;
   border-radius: 0 !important; padding: .55rem 0 !important; height: auto !important; margin-bottom: -1px;
 }}
-.stTabs [role="tab"] p {{ color: var(--muted); font-weight: 600; font-size: 1rem; }}
+.stTabs [role="tab"] p {{ color: var(--muted); font-weight: 600; font-size: 1.08rem; }}
 .stTabs [role="tab"]:hover p {{ color: var(--ink); }}
 .stTabs [role="tab"][aria-selected="true"] {{ border-bottom: 3px solid var(--primary) !important; }}
-.stTabs [role="tab"][aria-selected="true"] p {{ color: var(--ink) !important; font-weight: 600 !important; }}
+.stTabs [role="tab"][aria-selected="true"] p {{ color: var(--ink) !important; font-weight: 700 !important; }}
+
+/* Subpestañas (pestañas dentro de pestañas, selectores de sección y opciones en fila): la activa se resalta con
+   un recuadro relleno del color de la institución, así se ve de un vistazo dónde está parada la persona. */
+.stTabs .stTabs [role="tablist"] {{ border-bottom: none; gap: .45rem; padding: .15rem 0 .35rem; }}
+.stTabs .stTabs [role="tab"] {{ border: 1px solid var(--border-fuerte) !important; border-radius: 999px !important;
+  padding: .38rem 1rem !important; margin-bottom: 0; background: var(--campo) !important; }}
+.stTabs .stTabs [role="tab"] p {{ font-size: .98rem; font-weight: 600; }}
+.stTabs .stTabs [role="tab"][aria-selected="true"] {{ background: var(--primary) !important;
+  border-color: var(--primary) !important; box-shadow: 0 6px 16px -10px var(--primary); }}
+.stTabs .stTabs [role="tab"][aria-selected="true"] p {{ color: var(--primary-ink) !important; font-weight: 700 !important; }}
+.stTabs .stTabs [role="tab"]:hover:not([aria-selected="true"]) {{ border-color: var(--primary) !important; }}
+[data-testid="stButtonGroup"] button[aria-pressed], [data-testid="stButtonGroup"] button[role="radio"] {{ font-weight: 600 !important; }}
+[data-testid="stButtonGroup"] button[aria-pressed="true"], [data-testid="stButtonGroup"] button[aria-checked="true"] {{ background: var(--primary) !important;
+  border-color: var(--primary) !important; color: var(--primary-ink) !important; box-shadow: 0 6px 16px -10px var(--primary); }}
+[data-testid="stButtonGroup"] button[aria-pressed="true"] *, [data-testid="stButtonGroup"] button[aria-pressed="true"] p,
+[data-testid="stButtonGroup"] button[aria-checked="true"] *, [data-testid="stButtonGroup"] button[aria-checked="true"] p {{
+  color: var(--primary-ink) !important; font-weight: 700 !important; }}
+[data-testid="stButtonGroup"] button[aria-pressed="true"] p::before {{ content: "✓ "; }}
+[data-testid="stButtonGroup"] button[aria-pressed="false"], [data-testid="stButtonGroup"] button[aria-checked="false"] {{ background: var(--campo) !important;
+  border-color: var(--border-fuerte) !important; color: var(--ink) !important; }}
+[data-testid="stButtonGroup"] button[aria-pressed="false"] p, [data-testid="stButtonGroup"] button[aria-checked="false"] p {{ color: var(--ink) !important; }}
+[data-testid="stButtonGroup"] button[aria-pressed="false"]:hover, [data-testid="stButtonGroup"] button[aria-checked="false"]:hover {{ border-color: var(--primary) !important;
+  background: var(--primary-soft) !important; }}
+.stRadio [role="radiogroup"] {{ gap: .4rem .5rem; }}
+.stRadio [data-testid="stRadioOption"] {{ margin: 0 !important; padding: .32rem .8rem .32rem .55rem; border-radius: var(--radio-chico);
+  border: 1px solid var(--border); background: var(--campo); transition: border-color .15s ease, background-color .15s ease; }}
+.stRadio [data-testid="stRadioOption"]:hover {{ border-color: var(--primary); }}
+.stRadio [data-testid="stRadioOption"][data-selected="true"] {{ border: 1.5px solid var(--primary); background: var(--primary-soft); }}
+.stRadio [data-testid="stRadioOption"][data-selected="true"] p {{ color: var(--ink) !important; font-weight: 700 !important; }}
+
+/* Vista previa de colores de una institución (modo claro y oscuro) */
+[class*="st-key-sia_colores_"] [data-testid="stHeaderActionElements"] {{ display: none !important; }}
+.sia-muestras {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: .7rem; }}
+.sia-muestra {{ border-radius: var(--radio); border: 1px solid; border-left-width: 5px; padding: .8rem .95rem; display: grid; gap: .55rem; }}
+.sia-muestra .modo {{ font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }}
+.sia-muestra .fila {{ display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }}
+.sia-muestra .boton {{ padding: .42rem .9rem; border-radius: var(--radio-chico); font-weight: 600; }}
+.sia-muestra .pestana {{ border-bottom: 3px solid; padding: .15rem 0; font-weight: 700; }}
+.sia-muestra .detalle {{ width: 2.2rem; height: .55rem; border-radius: 999px; }}
+.sia-muestra small {{ font-size: .84rem; line-height: 1.35; }}
 .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"],
 .stTabs [data-testid="stTabScrollButton"] {{ display: none !important; }}
 
@@ -572,7 +632,12 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover, [data-testid="stExpander"
   filter: brightness(1.08); }}
 .sia-login-ayuda {{ color: var(--muted) !important; font-size: .93rem !important; line-height: 1.5; margin: .2rem 0 0 !important; }}
 .sia-login-ayuda b {{ color: var(--ink); }}
-.sia-login-separador {{ display: flex; align-items: center; gap: .8rem; color: var(--muted); font-size: .9rem; font-weight: 600; margin: .4rem 0 0; }}
+.sia-login-separador {{ display: flex; align-items: center; gap: .8rem; color: var(--muted); font-size: .95rem; font-weight: 600;
+  margin: 1.1rem 0 .55rem; line-height: 1.3; }}
+/* El separador «¿Es tu primera vez?» no se monta sobre el desplegable de registro (Streamlit le pone a cada texto
+   un margen inferior negativo). */
+.st-key-sia_login_form [data-testid="stMarkdownContainer"]:has(.sia-login-separador) {{ margin-bottom: 0 !important; }}
+.st-key-sia_login_form [data-testid="stElementContainer"]:has(.sia-login-separador) {{ margin-bottom: .2rem; }}
 .sia-login-separador::before, .sia-login-separador::after {{ content: ""; flex: 1; height: 1px; background: var(--border-fuerte); }}
 .st-key-sia_tema_login {{ align-items: flex-end; }}
 .sia-demo {{ display: grid; gap: .45rem; font-size: .93rem; color: var(--ink-2); }}

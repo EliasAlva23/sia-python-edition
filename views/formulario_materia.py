@@ -1,6 +1,8 @@
 """Campos de alta y edición de una materia (compartidos por el panel docente y Rectoría)."""
 from __future__ import annotations
 
+from html import escape
+
 import streamlit as st
 
 from core.validaciones import COMISIONES, CURSOS, DIAS_SEMANA, HORAS, MAX_PDF_BYTES, TURNOS, error_pdf
@@ -21,7 +23,9 @@ def campos_materia(prefijo: str, institucion: Institucion, carreras: list[tuple[
     carrera_actual = materia.carrera_id if materia else carrera_por_defecto
     c0, c1 = st.columns([2, 1])
     nombre = c0.text_input("Nombre de la materia *", value=materia.nombre if materia else "",
-                           placeholder="Programación I", max_chars=120, key=f"{prefijo}_nombre")
+                           placeholder="Programación I", max_chars=120, key=f"{prefijo}_nombre",
+                           help="Se guarda con mayúsculas prolijas: «programacion DE sistemas ii» queda "
+                                "«Programacion de Sistemas II».")
     carrera = c1.selectbox("Carrera", list(nombres_carrera), index=_indice(nombres_carrera, carrera_actual),
                            format_func=nombres_carrera.get,
                            placeholder="Sin carrera" if todas else "Dirección todavía no cargó carreras",
@@ -33,8 +37,10 @@ def campos_materia(prefijo: str, institucion: Institucion, carreras: list[tuple[
                             placeholder="Elegí la comisión", key=f"{prefijo}_comision")
     turno = c4.selectbox("Turno *", TURNOS, index=_indice(TURNOS, materia.turno if materia else None),
                          placeholder="Elegí el turno", key=f"{prefijo}_turno")
-    dias = st.multiselect("Días de cursada *", DIAS_SEMANA, default=materia.dias if materia else [],
-                          placeholder="Elegí uno o más días", key=f"{prefijo}_dias")
+    # Botones que se marcan y desmarcan con un toque (sin lista desplegable que haya que cerrar con un clic afuera).
+    dias = st.pills("Días de cursada *", DIAS_SEMANA, selection_mode="multi",
+                    default=[d for d in DIAS_SEMANA if d in (materia.dias if materia else [])],
+                    key=f"{prefijo}_dias", help="Tocá cada día que se cursa; tocalo de nuevo para quitarlo.")
     h1, h2 = st.columns(2)
     hora_inicio = h1.selectbox("Desde *", HORAS, index=_indice(HORAS, materia.hora_inicio if materia else None),
                                placeholder="Hora de inicio", key=f"{prefijo}_inicio", help="Intervalos de 10 minutos.")
@@ -61,3 +67,41 @@ def validar_programa(programa) -> tuple[bytes | None, str | None]:
         return None, None
     contenido = programa.getvalue()
     return contenido, error_pdf(programa.name, contenido)
+
+
+_CLAVE_CREADA = "_materia_creada_{}"
+
+
+def registrar_creada(clave: str, materia: Materia, prefijo: str) -> None:
+    """Después de guardar: limpia los campos y deja la confirmación en lugar del formulario (evita duplicados)."""
+    for campo in [k for k in st.session_state if str(k).startswith(f"{prefijo}_")]:
+        del st.session_state[campo]
+    st.session_state[_CLAVE_CREADA.format(clave)] = {"nombre": materia.nombre, "codigo": materia.codigo_clase,
+                                                     "detalle": materia.curso_comision}
+
+
+def confirmacion_creada(clave: str) -> bool:
+    """Muestra «Materia creada» con su código y un botón para cargar otra. Devuelve True si se mostró (y el
+    formulario queda bloqueado hasta que se toque ese botón)."""
+    datos = st.session_state.get(_CLAVE_CREADA.format(clave))
+    if not datos:
+        return False
+    detalle = f" · {escape(datos['detalle'])}" if datos["detalle"] else ""
+    st.success(f"**Materia creada: {escape(datos['nombre'])}**{detalle}\n\n"
+               f"Código para unirse: **{escape(datos['codigo'])}**. Ya aparece en tu lista de materias.",
+               icon=":material/check_circle:")
+    if st.button("Cargar otra materia", key=f"otra_materia_{clave}", icon=":material/add:"):
+        st.session_state.pop(_CLAVE_CREADA.format(clave), None)
+        st.rerun()  # el desplegable sigue abierto (ver `abrir_desplegable`), con el formulario vacío
+    return True
+
+
+def abrir_desplegable(clave: str, abierto_al_inicio: bool) -> dict:
+    """Argumentos del desplegable «Nueva materia»: recuerda si está abierto y se abre solo tras guardar."""
+    clave_exp = f"exp_nueva_materia_{clave}"
+    if st.session_state.get(_CLAVE_CREADA.format(clave)):
+        st.session_state[clave_exp] = True
+    argumentos = {"key": clave_exp, "on_change": "rerun"}
+    if clave_exp not in st.session_state:
+        argumentos["expanded"] = abierto_al_inicio
+    return argumentos

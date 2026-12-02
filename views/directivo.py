@@ -22,7 +22,13 @@ from models.predictor_ia import PredictorRiesgoIA
 from views import graficos, personal
 from views.config_institucion import form_umbrales
 from views.exportar import exportaciones
-from views.formulario_materia import campos_materia, validar_programa
+from views.formulario_materia import (
+    abrir_desplegable,
+    campos_materia,
+    confirmacion_creada,
+    registrar_creada,
+    validar_programa,
+)
 from views.styles import encabezado, kpi_grid, mini_barra, mostrar_errores, tabla_html, tono_porcentaje
 
 # Período → (frecuencia de la tendencia, unidad). «Diario» no tiene tendencia: es un solo día.
@@ -35,7 +41,7 @@ def render(directivo: Persona) -> None:
     inst = Institucion.obtener(st.session_state["institucion_id"])
     encabezado("Panel de Rectoría · Dirección", "Carreras, docencia y políticas académicas de la institución")
     tabs = st.tabs(["Resumen institucional", "Carreras y materias", "Personal", "Políticas académicas"],
-                   key="dir_tabs", on_change="rerun")
+                   key="dir_tabs", on_change="rerun", bind="query-params")
     with tabs[0]:
         _resumen(inst)
     with tabs[1]:
@@ -308,7 +314,8 @@ def _carreras(inst: Institucion) -> None:
                vacio="Todavía no hay carreras cargadas: agregá la primera.")
     with st.expander("Agregar una carrera", icon=":material/add:", expanded=carreras.empty):
         with st.form("form_carrera", clear_on_submit=True):
-            nombre = st.text_input("Nombre de la carrera", placeholder="Profesorado de Educación Primaria", max_chars=120)
+            nombre = st.text_input("Nombre de la carrera", placeholder="Profesorado de Educación Primaria", max_chars=120,
+                                   help="Se guarda con mayúsculas prolijas y los conectores (de, en, y…) en minúscula.")
             if st.form_submit_button("Agregar carrera", type="primary"):
                 try:
                     inst.crear_carrera(nombre)
@@ -382,16 +389,20 @@ def _materias_de_carrera(inst: Institucion, carrera_id: int, nombre_carrera: str
     )
     carreras = [(int(r.id), r.nombre) for r in inst.carreras().itertuples()]
     a1, a2 = st.columns(2)
-    with a1, st.expander("Agregar una materia a esta carrera", icon=":material/add:"):
+    with a1, st.expander("Agregar una materia a esta carrera", icon=":material/add:",
+                         **abrir_desplegable(f"dir_{carrera_id}", False)):
         if not docentes:
             st.caption("Primero Preceptoría tiene que dar de alta al menos un docente.")
         else:
-            with st.form(f"dir_nueva_materia_{carrera_id}"):
-                docente_id = st.selectbox("Docente a cargo *", list(docentes), format_func=docentes.get, index=None,
-                                          placeholder="Elegí el docente")
-                datos, programa = campos_materia(f"dir_nueva_{carrera_id}", inst, carreras,
-                                                 carrera_por_defecto=carrera_id)
-                crear = st.form_submit_button("Crear materia", type="primary")
+            crear = False
+            if not confirmacion_creada(f"dir_{carrera_id}"):
+                with st.form(f"dir_nueva_materia_{carrera_id}"):
+                    docente_id = st.selectbox("Docente a cargo *", list(docentes), format_func=docentes.get,
+                                              index=None, placeholder="Elegí el docente",
+                                              key=f"dir_nueva_{carrera_id}_docente")
+                    datos, programa = campos_materia(f"dir_nueva_{carrera_id}", inst, carreras,
+                                                     carrera_por_defecto=carrera_id)
+                    crear = st.form_submit_button("Crear materia", type="primary")
             if crear:
                 contenido, error = validar_programa(programa)
                 try:
@@ -405,6 +416,7 @@ def _materias_de_carrera(inst: Institucion, carrera_id: int, nombre_carrera: str
                 except ValueError as exc:
                     mostrar_errores(str(exc).split("\n"))
                 else:
+                    registrar_creada(f"dir_{carrera_id}", nueva, f"dir_nueva_{carrera_id}")
                     st.toast(f"Materia creada · código {nueva.codigo_clase}")
                     st.rerun()
     with a2, st.expander("Editar una materia de esta carrera", icon=":material/edit:"):

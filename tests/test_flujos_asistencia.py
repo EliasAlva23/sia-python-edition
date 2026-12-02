@@ -230,3 +230,22 @@ def test_validaciones_de_nombre_dni_correo_y_fechas(institucion):
         cuentas.crear_o_asignar(institucion.id, "docente", "1234567", "Ana", "Paz", "ana@ejemplo.com")
     with pytest.raises(ValueError, match="solo con letras"):
         cuentas.crear_o_asignar(institucion.id, "docente", "41222333", "Ana3", "Paz", "ana@ejemplo.com")
+
+
+def test_nombres_de_carreras_y_materias_se_normalizan_y_no_se_duplican(institucion):
+    from core import validaciones as val
+
+    assert val.capitalizar_titulo("PROGRAMACIÓN DE  sistemas ii") == "Programación de Sistemas II"
+    assert val.capitalizar_titulo("análisis matemático y estadística") == "Análisis Matemático y Estadística"
+    assert val.capitalizar_titulo("la práctica en el aula") == "La Práctica en el Aula"
+    assert val.capitalizar_titulo("TIC en la educación") == "TIC en la Educación"
+    assert val.capitalizar_titulo("SER Y SOCIEDAD") == "Ser y Sociedad"
+    institucion.crear_carrera("profesorado DE educación primaria")
+    assert "Profesorado de Educación Primaria" in set(institucion.carreras()["nombre"])
+    with pytest.raises(ValueError, match="ya existe"):
+        institucion.crear_carrera("PROFESORADO de Educación PRIMARIA")
+    docente = _crear_persona(institucion, "docente", "30999888")
+    materia = crear_materia(docente.id, institucion.id, nombre="didáctica DE la matemática i")
+    assert materia.nombre == "Didáctica de la Matemática I"
+    with pytest.raises(ValueError, match="ya está cargada"):
+        crear_materia(docente.id, institucion.id, nombre="DIDÁCTICA de la Matemática I")

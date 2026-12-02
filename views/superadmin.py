@@ -22,10 +22,11 @@ from models.institucion import (
 from models.persona import Persona, RepositorioPersonas
 from utils.qr import url_app
 from views import personal
-from views.config_institucion import form_identidad, form_umbrales
+from views.config_institucion import form_identidad, form_umbrales, selector_colores
 from views.styles import (
     ESTADO,
-    PALETAS,
+    PRIMARIO_DEFECTO,
+    SECUNDARIO_DEFECTO,
     encabezado,
     estado_html,
     kpi_grid,
@@ -33,7 +34,6 @@ from views.styles import (
     tabla_html,
 )
 
-PERSONALIZADA = "Personalizada"
 ROLES_ASIGNABLES = ("estudiante", "docente", "preceptor", "directivo")
 
 
@@ -49,7 +49,7 @@ def render(admin: Persona) -> None:
         ("Personas con cuenta", usuarios, "en todas las instituciones", "neutro"),
         ("Preceptoría", preceptoria, "personas asignadas", "neutro" if preceptoria else "ambar"),
     ])
-    tabs = st.tabs(["Instituciones", "Usuarios y roles", "Sistema"])
+    tabs = st.tabs(["Instituciones", "Usuarios y roles", "Sistema"], key="sa_tabs", bind="query-params")
     with tabs[0]:
         _instituciones()
     with tabs[1]:
@@ -96,7 +96,7 @@ def _instituciones() -> None:
     por_id = {i.id: i for i in todas}
     elegida = st.selectbox("Institución", list(por_id), format_func=lambda i: por_id[i].nombre, key="sa_inst")
     inst = por_id[elegida]
-    sub = st.tabs(["Identidad", "Configuración académica", "Estado"])
+    sub = st.tabs(["Identidad", "Configuración académica", "Estado"], key="sa_seccion", bind="query-params")
     with sub[0]:
         form_identidad(inst, f"sa_{inst.id}", permitir_slug=True)
     with sub[1]:
@@ -117,18 +117,14 @@ def _instituciones() -> None:
 
 
 def _alta_institucion() -> None:
+    primario, secundario = selector_colores("sa_alta", PRIMARIO_DEFECTO, SECUNDARIO_DEFECTO)
     with st.form("sa_alta_inst", clear_on_submit=False):
         c1, c2, c3 = st.columns([2, 1, 1])
         nombre = c1.text_input("Nombre completo *", placeholder="Instituto Superior N° 5", max_chars=150)
         corto = c2.text_input("Nombre corto *", placeholder="IS N° 5", max_chars=40)
         slug = c3.text_input("Identificador del enlace *", placeholder="is5", max_chars=31,
                              help="Queda como …/?i=is5: quien entra por ese enlace ve el logo y los colores.")
-        p1, p2, p3 = st.columns(3)
-        paleta = st.radio("Paleta", [*PALETAS, PERSONALIZADA], horizontal=True,
-                          help="Combinaciones de la paleta institucional de SIA, o colores propios con «Personalizada».")
-        primario = p1.color_picker("Color principal (personalizada)", "#2E5772")
-        secundario = p2.color_picker("Color secundario (personalizada)", "#3F7C70")
-        tolerancia = p3.selectbox("Tolerancia «tarde»", TOLERANCIAS_TARDE, index=1,
+        tolerancia = st.selectbox("Tolerancia «tarde»", TOLERANCIAS_TARDE, index=1,
                                   format_func=lambda m: "Sin tolerancia" if m == 0 else f"{m} minutos")
         u1, u2 = st.columns(2)
         regular = u1.slider("Regularizar con (%)", 50, 100, 75, step=5)
@@ -139,8 +135,6 @@ def _alta_institucion() -> None:
         crear = st.form_submit_button("Crear institución", type="primary")
     if not crear:
         return
-    if paleta != PERSONALIZADA:
-        primario, secundario = PALETAS[paleta]
     try:
         inst = Institucion.crear(nombre=nombre, nombre_corto=corto, slug=slug.strip().lower(), color_primario=primario,
                                  color_secundario=secundario, umbral_regular=regular, umbral_promocion=promocion,

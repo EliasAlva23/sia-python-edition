@@ -36,7 +36,7 @@ from views.styles import (
 
 MINUTOS_INACTIVIDAD = sesiones.MINUTOS_INACTIVIDAD
 MINUTOS_ENLACE = 10  # tiempo para ingresar (o crear el acceso) después de escanear el QR de una clase
-_CLAVES_PERSISTENTES = (CLAVE_TEMA, "accion_pendiente", "inst_login")
+_CLAVES_PERSISTENTES = (CLAVE_TEMA, "accion_pendiente", "inst_login", "inst_fija")
 COOKIE_INSTITUCION = "sia_inst"
 
 
@@ -159,15 +159,32 @@ def usuario_actual() -> Persona | None:
 
 
 # ---------------------------------------------------------------- institución de la pantalla de acceso
+def fijar_institucion(inst: Institucion | None) -> None:
+    """Quien llega por un enlace o un QR (institucional, de invitación o de una clase) entra directo a esa
+    institución: no se le muestra el selector."""
+    if inst is None or not inst.activa:
+        return
+    st.session_state["inst_login"] = inst.id
+    st.session_state["inst_fija"] = True
+    _programar_cookie(COOKIE_INSTITUCION, inst.slug, 365 * 24 * 3600)
+    if st.query_params.get("i") != inst.slug:
+        st.query_params["i"] = inst.slug  # al recargar la página se sigue entrando a la misma institución
+
+
 def institucion_de_acceso() -> Institucion | None:
-    """Institución elegida para el login: ?i=slug en el enlace, cookie o selección previa."""
+    """Institución de la pantalla de acceso: ?i=slug en el enlace, QR escaneado, cookie o selección previa.
+
+    El ?i= queda en la dirección para que, al recargar la página, se siga entrando a la misma institución."""
     slug = st.query_params.get("i")
     if slug:
         inst = Institucion.por_slug(slug)
-        if inst:
-            st.session_state["inst_login"] = inst.id
-            _programar_cookie(COOKIE_INSTITUCION, inst.slug, 365 * 24 * 3600)
-        del st.query_params["i"]
+        if inst and inst.activa:
+            fijar_institucion(inst)
+        else:
+            del st.query_params["i"]
+    pendiente = st.session_state.get("accion_pendiente")
+    if pendiente and not pendiente.get("error"):
+        fijar_institucion(institucion_de_invitacion(pendiente))
     if "inst_login" not in st.session_state:
         inst = Institucion.por_slug(_cookie(COOKIE_INSTITUCION))
         activas = [i for i in Institucion.todas() if i.slug != demo.SLUG]
@@ -201,7 +218,8 @@ def render_acceso() -> None:
             selector_tema("login")
             if mensaje:
                 st.warning(mensaje)
-            institucion = _selector_institucion(institucion)
+            if not (st.session_state.get("inst_fija") and institucion):
+                institucion = _selector_institucion(institucion)
             pendiente = _accion_pendiente_vigente()
             if st.session_state.get("_login_perfiles"):
                 _elegir_perfil()
@@ -212,12 +230,21 @@ def render_acceso() -> None:
                 aviso(f"<b>{escape(pendiente['descripcion'])}</b><br>Ingresá y vamos a {accion} automáticamente.")
             _form_login(institucion)
             st.markdown(
-                '<p class="sia-login-ayuda">¿Olvidaste tu contraseña o todavía no tenés acceso? '
-                "Pedíselo a <b>Preceptoría</b> de tu institución: te da una clave temporal o un QR de invitación.</p>",
+                '<p class="sia-login-ayuda"><b>¿Primer ingreso?</b> Si Preceptoría te dio de alta, tu contraseña '
+                "inicial es tu DNI: al entrar vas a crear una propia. ¿La olvidaste o todavía no tenés acceso? "
+                "Pedíselo a <b>Preceptoría</b> de tu institución.</p>",
                 unsafe_allow_html=True,
             )
             if pendiente:
                 _registro_desde_clase(pendiente)
+            if st.session_state.get("inst_fija") and len(Institucion.todas()) > 1:
+                if st.button("¿No es tu institución? Elegir otra", type="tertiary", key="btn_otra_institucion"):
+                    st.session_state.pop("inst_fija", None)
+                    st.session_state.pop("inst_login", None)
+                    if "i" in st.query_params:
+                        del st.query_params["i"]
+                    _programar_cookie(COOKIE_INSTITUCION, None, 0)
+                    st.rerun()
 
 
 def _accion_pendiente_vigente() -> dict | None:
@@ -383,10 +410,14 @@ def abrir_invitacion(token: str) -> None:
     datos, error = cuentas.canjear_invitacion(token)
     persona = RepositorioPersonas.obtener(datos["usuario_id"]) if datos else None
     if persona is None:
+        # Aunque la invitación ya no sirva, la persona queda en la pantalla de su institución para ingresar con
+        # su DNI (si nunca cambió la clave, la contraseña también es su DNI y el sistema le pide crear una propia).
+        fijar_institucion(Institucion.obtener(cuentas.institucion_de_invitacion(token)))
         st.session_state["aviso_sesion"] = error or "La invitación ya no está vigente."
         return
     RepositorioPersonas.marcar_cambio_obligatorio(persona.id)
     iniciar_sesion(persona, datos["institucion_id"], datos["rol"])
+    fijar_institucion(Institucion.obtener(datos["institucion_id"]))
 
 
 def debe_cambiar_password(persona: Persona) -> bool:
@@ -396,12 +427,16 @@ def debe_cambiar_password(persona: Persona) -> bool:
 def render_cambio_obligatorio(persona: Persona) -> None:
     """Primer ingreso (o clave restablecida): hay que crear una contraseña propia antes de ver el panel."""
     rol = st.session_state.get("usuario_rol", "")
+    if "_temporal_es_dni" not in st.session_state:
+        st.session_state["_temporal_es_dni"] = persona.verificar_password(persona.dni)
+    origen = "la clave temporal (tu DNI)" if st.session_state["_temporal_es_dni"] else "una clave temporal"
     with st.container(key="sia_cambio"):
         st.markdown(
             f'<div class="sia-cambio-cabecera">{logo_html(52)}<div><span class="eyebrow">Paso único · '
             f"{escape(NOMBRES_ROL.get(rol, ''))}</span><h2>Hola, {escape(persona.nombre)}. Creá tu contraseña</h2>"
-            f"<p>Estás usando una clave temporal. Elegí una propia para proteger tu cuenta; tu usuario es tu DNI "
-            f"<b>{escape(persona.dni)}</b>.</p></div></div>",
+            f"<p>Ingresaste con {origen}. Antes de seguir, elegí una contraseña propia y segura: "
+            f"mínimo 8 caracteres, con letras y números. Tu usuario sigue siendo tu DNI <b>{escape(persona.dni)}</b>."
+            f"</p></div></div>",
             unsafe_allow_html=True,
         )
         with st.form("form_cambio_obligatorio", border=False):
@@ -411,9 +446,12 @@ def render_cambio_obligatorio(persona: Persona) -> None:
             guardar = st.form_submit_button("Guardar y entrar a mi panel", type="primary", width="stretch")
         if guardar:
             errores = val.requeridos({"Nueva contraseña": nueva, "Repetir la nueva contraseña": repetir})
-            errores += val.errores_password(nueva, repetir)
-            if not errores and persona.verificar_password(nueva):
+            if not errores and persona.dni in nueva:
+                errores.append("La nueva contraseña no puede ser tu DNI ni contenerlo: es la clave temporal, "
+                               "y la conoce más gente. Elegí una distinta, con letras y números.")
+            elif not errores and persona.verificar_password(nueva):
                 errores.append("La nueva contraseña tiene que ser distinta de la temporal.")
+            errores += val.errores_password(nueva, repetir) if not errores else []
             if errores:
                 mostrar_errores(errores)
             else:

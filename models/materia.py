@@ -13,6 +13,7 @@ from core.database import get_connection
 from core.tiempo import ahora_iso, hoy
 from core.validaciones import (
     DIAS_SEMANA,
+    capitalizar_titulo,
     describir_horario,
     error_pdf,
     errores_materia,
@@ -214,7 +215,7 @@ class Materia:
         if errores:
             raise ValueError("\n".join(errores))
         return {
-            "nombre": limpiar(datos["nombre"], 120),
+            "nombre": capitalizar_titulo(datos["nombre"], 120),
             "descripcion": (datos.get("descripcion") or "").strip()[:500],
             "curso": datos["curso"],
             "comision": datos["comision"],
@@ -233,6 +234,16 @@ class Materia:
         """datos: nombre, descripcion, curso, comision, turno, dias (lista), hora_inicio, hora_fin, umbral,
         umbral_promocion, carrera_id."""
         d = cls._normalizar(datos)
+        with get_connection() as conn:
+            repetida = conn.execute(
+                """SELECT 1 FROM materias WHERE institucion_id = ? AND docente_id IS ? AND activa = 1
+                   AND lower(nombre) = lower(?) AND IFNULL(curso, '') = IFNULL(?, '')
+                   AND IFNULL(comision, '') = IFNULL(?, '')""",
+                (institucion_id, docente_id, d["nombre"], d["curso"], d["comision"]),
+            ).fetchone()
+        if repetida:
+            raise ValueError(f"«{d['nombre']}» ({d['curso'] or 'sin curso'}, comisión {d['comision'] or '—'}) ya "
+                             "está cargada. Si querés cambiar algo, usá «Editar materia».")
         for _ in range(10):
             codigo = cls._generar_codigo()
             try:

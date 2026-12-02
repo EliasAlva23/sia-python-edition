@@ -40,12 +40,13 @@ def test_alta_se_puede_reintentar_si_falla_la_invitacion(institucion, monkeypatc
     assert _alta_docente(institucion).invitacion
 
 
-def test_clave_temporal_cumple_politica_y_es_distinta():
-    claves = {cuentas.generar_clave_temporal() for _ in range(50)}
-    assert len(claves) > 45
-    from core.security import validar_fortaleza
-
-    assert all(validar_fortaleza(c) is None for c in claves)
+def test_clave_temporal_es_el_dni_y_obliga_a_cambiarla(institucion):
+    alta = _alta_docente(institucion)
+    assert alta.clave_temporal == "30111222"
+    assert RepositorioPersonas.debe_cambiar_password(alta.persona.id)
+    # Fuera del alta, un DNI solo nunca es una contraseña válida: la definitiva tiene que ser segura.
+    with pytest.raises(ValueError, match="letras y números"):
+        alta.persona.establecer_password("30111222")
 
 
 def test_alta_de_persona_existente_solo_asigna_rol(institucion, otra_institucion):

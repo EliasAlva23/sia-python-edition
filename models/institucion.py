@@ -11,7 +11,7 @@ import pandas as pd
 from core.database import ROLES, get_connection, guardar_config, leer_config
 from core.security import config_valor
 from core.tiempo import ahora_iso
-from core.validaciones import limpiar
+from core.validaciones import capitalizar_titulo, limpiar
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -170,17 +170,17 @@ class Institucion:
         return pd.DataFrame([dict(f) for f in filas], columns=["id", "nombre", "activa", "docentes", "materias"])
 
     def crear_carrera(self, nombre: str) -> None:
-        nombre = limpiar(nombre, 120)
+        nombre = capitalizar_titulo(nombre, 120)
         if not nombre:
             raise ValueError("Ingresá el nombre de la carrera.")
         try:
             with get_connection() as conn:
                 conn.execute("INSERT INTO carreras (institucion_id, nombre) VALUES (?, ?)", (self.id, nombre))
         except sqlite3.IntegrityError as exc:
-            raise ValueError("Esa carrera ya existe en la institución.") from exc
+            raise ValueError(f"La carrera «{nombre}» ya existe en la institución.") from exc
 
     def editar_carrera(self, carrera_id: int, nombre: str, activa: bool) -> None:
-        nombre = limpiar(nombre, 120)
+        nombre = capitalizar_titulo(nombre, 120)
         if not nombre:
             raise ValueError("Ingresá el nombre de la carrera.")
         with get_connection() as conn:

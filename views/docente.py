@@ -20,7 +20,13 @@ from utils.qr import contenido_asistencia, contenido_inscripcion, generar_qr_png
 from views import auth, graficos
 from views.escaner import escaner_qr
 from views.exportar import exportaciones, planilla_asistencia
-from views.formulario_materia import campos_materia, validar_programa
+from views.formulario_materia import (
+    abrir_desplegable,
+    campos_materia,
+    confirmacion_creada,
+    registrar_creada,
+    validar_programa,
+)
 from views.justificativos import bandeja, formulario_personal
 from views.styles import (
     COLORES_CONDICION,
@@ -28,7 +34,6 @@ from views.styles import (
     alerta,
     aviso_camara,
     chips,
-    codigo,
     encabezado,
     estado_html,
     grilla_historial,
@@ -72,7 +77,7 @@ def render(docente: Docente, lateral=None) -> None:
         _alerta_riesgo(materias)
 
     tabs = st.tabs(["Materias", "Clase en vivo", "Lector QR", TAB_HISTORIAL, "Justificativos"],
-                   key="doc_tabs", on_change="rerun")
+                   key="doc_tabs", on_change="rerun", bind="query-params")
     if tabs[0].open:
         with tabs[0]:
             _tab_materias(docente, institucion, materias, carreras)
@@ -115,14 +120,15 @@ def _selector_materia(materias: list[Materia], columna) -> Materia | None:
     nueva = st.session_state.pop("_materia_nueva", None)
     if nueva in por_id:
         st.session_state["materia_activa"] = nueva
-    if st.session_state.get("materia_activa") not in por_id:
-        st.session_state["materia_activa"] = materias[0].id
+    elif "materia_activa" in st.session_state and st.session_state["materia_activa"] not in por_id:
+        del st.session_state["materia_activa"]  # materia archivada o de otra carrera: vuelve a la primera
+    # Ligada a la dirección de la página: al recargar o volver atrás se sigue en la misma materia.
     seleccion = columna.selectbox(
-        "Materia activa", list(por_id), key="materia_activa",
+        "Materia activa", list(por_id), key="materia_activa", bind="query-params",
         format_func=lambda i: f"{por_id[i].nombre} · {por_id[i].curso_comision}".rstrip(" ·"),
         help="La materia con la que trabajás en «Clase en vivo», «Lector QR» e «Historial».",
     )
-    return por_id[seleccion]
+    return por_id.get(seleccion, materias[0])
 
 
 def _chips_materia(materia: Materia, carreras: dict[int, str] | None = None) -> str:
@@ -164,10 +170,13 @@ def _alerta_riesgo(materias: list[Materia]) -> None:
 # ---------------------------------------------------------------- Materias
 def _tab_materias(docente: Docente, institucion: Institucion, materias: list[Materia],
                   carreras: list[tuple[int, str]]) -> None:
-    with st.expander("Nueva materia", expanded=not materias, icon=":material/add:"):
-        with st.form("form_materia", clear_on_submit=False):
-            datos, programa = campos_materia("nueva", institucion, carreras)
-            enviar = st.form_submit_button("Crear materia", type="primary")
+    with st.expander("Nueva materia", icon=":material/add:", **abrir_desplegable("doc", not materias)):
+        if confirmacion_creada("doc"):
+            enviar = False
+        else:
+            with st.form("form_materia", clear_on_submit=False):
+                datos, programa = campos_materia("nueva", institucion, carreras)
+                enviar = st.form_submit_button("Crear materia", type="primary")
         if enviar:
             contenido, error = validar_programa(programa)
             try:
@@ -179,8 +188,7 @@ def _tab_materias(docente: Docente, institucion: Institucion, materias: list[Mat
             except ValueError as exc:
                 mostrar_errores(str(exc).split("\n"))
             else:
-                for clave in [k for k in st.session_state if str(k).startswith("nueva_")]:
-                    del st.session_state[clave]
+                registrar_creada("doc", nueva, "nueva")
                 st.session_state["_materia_nueva"] = nueva.id
                 st.toast(f"Materia creada · código {nueva.codigo_clase}")
                 st.rerun()
@@ -202,8 +210,6 @@ def _tarjeta_materia(materia: Materia, institucion: Institucion, carreras: list[
             st.markdown(_chips_materia(materia, nombres_carrera), unsafe_allow_html=True)
             if materia.descripcion:
                 st.caption(materia.descripcion)
-            st.markdown("Código para unirse:")
-            codigo(materia.codigo_clase)
             kpi_grid([
                 ("Alumnos", len(alumnos), "inscriptos", "neutro"),
                 ("Clases", len(clases), "dictadas", "neutro"),
@@ -227,6 +233,8 @@ def _tarjeta_materia(materia: Materia, institucion: Institucion, carreras: list[
         with derecha:
             contenido = contenido_inscripcion(materia.codigo_clase, materia.firma_inscripcion, materia.payload_inscripcion)
             st.image(generar_qr_png(contenido, box_size=8), caption="QR de inscripción", width="stretch")
+            st.markdown(f'<div class="sia-codigo-union"><span>Código para unirse</span>'
+                        f'<b>{escape(materia.codigo_clase)}</b></div>', unsafe_allow_html=True)
             st.download_button("Descargar QR", generar_qr_png(contenido, box_size=14),
                                file_name=f"inscripcion_{materia.codigo_clase}.png", mime="image/png",
                                key=f"dl_qr_{materia.id}", width="stretch", icon=":material/download:")

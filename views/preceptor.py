@@ -54,10 +54,10 @@ def render(preceptor: Persona) -> None:
         ("Justificativos pendientes", pendientes, "para revisar", "ambar" if pendientes else "neutro"),
     ])
     tabs = st.tabs(["Registro", "Justificativos", "Clases de hoy", "Historial de asistencia"],
-                   key="pre_tabs", on_change="rerun")
+                   key="pre_tabs", on_change="rerun", bind="query-params")
     with tabs[0]:
         opciones = ["Docentes", "Vincular alumno a materia"]
-        opcion = st.segmented_control("Registro de", opciones, default=opciones[0], key="pre_registro",
+        opcion = st.segmented_control("Registro de", opciones, default=opciones[0], key="pre_registro", bind="query-params",
                                       label_visibility="collapsed") or opciones[0]
         if opcion == opciones[0]:
             _docentes(preceptor, institucion, docentes)
@@ -280,7 +280,7 @@ def _materias_del_docente(docente_id: int, institucion: Institucion) -> None:
 # ---------------------------------------------------------------- justificativos
 def _justificativos(preceptor: Persona, institucion: Institucion, materias: list[Materia]) -> None:
     secciones = ["Pendientes de decisión", "Consultar justificativos", "Justificación manual"]
-    seccion = st.segmented_control("Sección", secciones, default=secciones[0], key="pre_jus_seccion",
+    seccion = st.segmented_control("Sección", secciones, default=secciones[0], key="pre_jus_seccion", bind="query-params",
                                    label_visibility="collapsed") or secciones[0]
     if seccion == secciones[0]:
         bandeja(institucion, preceptor.id, clave="pre")

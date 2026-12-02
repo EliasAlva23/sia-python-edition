@@ -2,7 +2,7 @@
 
 Al dar de alta a alguien sin cuenta, el sistema genera:
   * Usuario: su DNI.
-  * Clave temporal: se muestra una sola vez; al ingresar, el sistema obliga a cambiarla.
+  * Clave temporal: su propio DNI; al ingresar, el sistema obliga a cambiarla por una contraseña segura.
   * QR de invitación: un solo uso, vence a las 72 h. Escaneado con el celular abre directo «Creá tu contraseña».
 """
 from __future__ import annotations
@@ -52,13 +52,14 @@ def tarjeta_credencial(clave: str) -> None:
     with st.container(border=True, key=f"sia_credencial_{clave}"):
         titulo = "Acceso restablecido" if datos["motivo"] == "restablecer" else "Acceso creado"
         st.markdown(f"#### {titulo}: {escape(datos['nombre'])}")
-        st.caption(f"{NOMBRES_ROL.get(datos['rol'], datos['rol'])} · {datos['institucion']}. Esta información se "
-                   "muestra una sola vez: entregala ahora en persona o por un medio privado.")
+        st.caption(f"{NOMBRES_ROL.get(datos['rol'], datos['rol'])} · {datos['institucion']}. Entregá el QR o el "
+                   "enlace en persona o por un medio privado: lo lleva directo a su institución.")
         texto, qr = st.columns([1.3, 1], vertical_alignment="center")
         with texto:
             aviso(f"<b>Usuario:</b> {escape(datos['dni'])} (su DNI)<br>"
-                  f"<b>Clave temporal:</b> <span class='sia-code'>{escape(datos['temporal'] or '—')}</span><br>"
-                  "Al ingresar, el sistema le pide crear su propia contraseña.")
+                  f"<b>Clave temporal:</b> <span class='sia-code'>{escape(datos['temporal'] or '—')}</span> "
+                  "(también su DNI)<br>"
+                  "En el primer ingreso el sistema le pide crear una contraseña segura antes de entrar a su panel.")
             if enlace:
                 st.caption(f"QR de invitación: un solo uso, vence en {cuentas.HORAS_INVITACION} horas. "
                            "Al escanearlo con el celular entra directo a crear su contraseña.")
@@ -82,7 +83,7 @@ def form_alta(institucion: Institucion, roles: tuple[str, ...], clave: str, crea
     with st.form(f"form_alta_{clave}"):
         st.markdown(f"##### {escape(titulo)}")
         st.caption("Si la persona ya tiene cuenta alcanza con el DNI. Si no, completá sus datos: el sistema crea "
-                   "su usuario, una clave temporal y un QR de invitación.")
+                   "su usuario y su clave temporal (ambos son su DNI) y un QR de invitación.")
         f1 = st.columns(2)
         dni = f1[0].text_input("DNI *", max_chars=10, help="Solo números, sin puntos.")
         if len(roles) > 1:

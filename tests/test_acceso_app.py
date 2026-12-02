@@ -59,11 +59,13 @@ def test_login_con_clave_temporal_obliga_a_cambiarla(app, institucion):
     assert not app.exception
     assert "Creá tu contraseña" in _textos(app)
     assert "Panel docente" not in _textos(app)
-    # La misma clave temporal no se acepta como nueva
-    _campo(app, "Nueva contraseña").input(alta.clave_temporal)
-    _campo(app, "Repetir la nueva contraseña").input(alta.clave_temporal)
-    _boton(app, "Guardar y entrar a mi panel").click().run()
-    assert any("distinta de la temporal" in e.value for e in app.error)
+    # La clave temporal es el DNI y no se acepta como nueva (ni una que lo contenga)
+    assert alta.clave_temporal == "30111222"
+    for intento in (alta.clave_temporal, "abc30111222"):
+        _campo(app, "Nueva contraseña").input(intento)
+        _campo(app, "Repetir la nueva contraseña").input(intento)
+        _boton(app, "Guardar y entrar a mi panel").click().run()
+        assert any("no puede ser tu DNI" in e.value for e in app.error)
     _campo(app, "Nueva contraseña").input("MiClaveNueva2026")
     _campo(app, "Repetir la nueva contraseña").input("MiClaveNueva2026")
     _boton(app, "Guardar y entrar a mi panel").click().run()

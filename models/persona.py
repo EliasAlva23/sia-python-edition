@@ -66,8 +66,9 @@ class Persona(ABC):
     def rol(self) -> str: ...
 
     # ----- contraseña -----
-    def establecer_password(self, password: str) -> None:
-        error = security.validar_fortaleza(password)
+    def establecer_password(self, password: str, *, temporal: bool = False) -> None:
+        """`temporal=True`: clave inicial (el propio DNI) de cambio obligatorio; no exige la política de fortaleza."""
+        error = None if temporal and password else security.validar_fortaleza(password)
         if error:
             raise ValueError(error)
         self.__password_hash, self.__salt = security.hash_password(password)
@@ -321,7 +322,7 @@ class RepositorioPersonas:
     @classmethod
     def guardar_password(cls, persona: Persona, nueva: str, temporal: bool = False) -> None:
         """Guarda una contraseña nueva. `temporal=True` obliga a cambiarla en el próximo ingreso."""
-        persona.establecer_password(nueva)
+        persona.establecer_password(nueva, temporal=temporal)
         password_hash, salt = persona._credenciales()
         with get_connection() as conn:
             conn.execute(

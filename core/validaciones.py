@@ -78,6 +78,36 @@ def capitalizar_nombre(valor: str | None) -> str:
     return " ".join(p if i and p in _PARTICULAS else parte(p) for i, p in enumerate(palabras) if p)
 
 
+_CONECTORES = {"a", "al", "ante", "bajo", "con", "contra", "de", "del", "desde", "e", "el", "en", "entre", "hacia",
+               "hasta", "la", "las", "lo", "los", "mediante", "ni", "o", "para", "por", "según", "sin", "so", "sobre",
+               "tras", "u", "un", "una", "y"}
+_ROMANO = re.compile(r"^(?=[ivxlc]+$)c{0,3}(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$", re.IGNORECASE)
+
+
+def capitalizar_titulo(valor: str | None, max_len: int | None = None) -> str:
+    """Nombres de carreras y materias: «PROGRAMACIÓN DE  sistemas ii» → «Programación de Sistemas II».
+
+    Cada palabra con mayúscula inicial y el resto en minúscula; los conectores y preposiciones quedan en minúscula
+    (salvo al comienzo), los números romanos en mayúscula y las siglas cortas ya escritas en mayúscula (TIC, IA)
+    se respetan."""
+    texto = limpiar(valor, max_len)
+    todo_en_mayuscula = texto.isupper()  # «SER Y SOCIEDAD»: no hay siglas a propósito, se normaliza todo
+    palabras = texto.split(" ")
+    resultado = []
+    for i, palabra in enumerate(p for p in palabras if p):
+        base = palabra.strip("().,;:¿?¡!\"'«»")
+        if _ROMANO.match(base) and (len(base) > 1 or i):
+            resultado.append(palabra.upper())
+        elif (not todo_en_mayuscula and base.isalpha() and base.isupper() and 2 <= len(base) <= 4
+              and base.lower() not in _CONECTORES):
+            resultado.append(palabra)  # sigla escrita a propósito en mayúscula
+        elif i and palabra.lower() in _CONECTORES:
+            resultado.append(palabra.lower())
+        else:
+            resultado.append("-".join(t[:1].upper() + t[1:].lower() for t in palabra.split("-")))
+    return " ".join(resultado)
+
+
 def error_fechas(desde, hasta) -> str | None:
     if desde is None or hasta is None:
         return "Elegí las fechas «Desde» y «Hasta»."

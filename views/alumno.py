@@ -63,7 +63,7 @@ def render(estudiante: Estudiante) -> None:
     nombres = ["Dar presente", "Unirme a una materia", "Mi historial", "Mi credencial"]
     if opcion("justificativos_alumnos"):
         nombres.insert(3, "Justificativos")
-    tabs = dict(zip(nombres, st.tabs(nombres, key="alu_tabs", on_change="rerun"), strict=True))
+    tabs = dict(zip(nombres, st.tabs(nombres, key="alu_tabs", on_change="rerun", bind="query-params"), strict=True))
     with tabs["Dar presente"]:
         _tab_presente(estudiante, materias)
     with tabs["Unirme a una materia"]:
@@ -163,6 +163,8 @@ def _escaner(clave: str, estudiante: Estudiante, aviso: str) -> None:
         _guardar_resultado(procesar_entrada(texto, estudiante))
         st.rerun()
     with st.expander("¿No lee en vivo? Sacá una foto del QR"):
+        st.caption("Centrá el QR en la imagen, evitá reflejos y tocá «Sacar foto». Si el navegador pregunta, "
+                   "tocá «Permitir». Con «Cambiar de cámara» pasás de la frontal a la trasera.")
         foto = st.camera_input("Foto del QR", key=f"cam_{clave}")
         if foto is None:
             return

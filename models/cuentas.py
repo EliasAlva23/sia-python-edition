@@ -2,7 +2,7 @@
 
 Las cuentas ya no se crean desde la pantalla de acceso:
   * Personal (docentes, Preceptoría, Dirección): lo da de alta Preceptoría, Dirección o la Administración general.
-    El sistema genera una contraseña temporal y un QR de invitación de UN solo uso (vence a las 72 h). Al abrirlo,
+    La contraseña temporal es el propio DNI (fácil de entregar y recordar) y el sistema genera un QR de invitación de UN solo uso (vence a las 72 h). Al abrirlo,
     la persona entra directo a «Creá tu contraseña»; el cambio es obligatorio antes de ver su panel.
   * Estudiantes: crean su acceso desde el QR de una clase (o de inscripción a una materia) que proyecta el docente,
     o Preceptoría los vincula a mano.
@@ -40,12 +40,12 @@ from models.persona import (
 
 HORAS_INVITACION = 72
 CLASES_POR_ROL = {"docente": Docente, "preceptor": Preceptor, "directivo": Directivo, "estudiante": Estudiante}
-_LETRAS = "abcdefghjkmnpqrstuvwxyz"  # sin i, l, o: evitan confusiones al dictar la clave
 
 
-def generar_clave_temporal() -> str:
-    """Clave fácil de dictar y que cumple la política (letras y números, 10 caracteres)."""
-    return f"Sia{secrets.randbelow(900000) + 100000}{secrets.choice(_LETRAS)}"
+def clave_temporal_de(dni: str) -> str:
+    """La clave inicial es el propio DNI: simple de entregar y recordar. El cambio a una contraseña segura es
+    obligatorio en el primer ingreso (la cuenta queda marcada con `debe_cambiar_password`)."""
+    return val.limpiar_dni(dni)
 
 
 def _hash(token: str) -> str:
@@ -87,9 +87,9 @@ def crear_o_asignar(institucion_id: int, rol: str, dni: str, nombre: str = "", a
         persona = RepositorioPersonas.por_dni(dni)
         temporal = invitacion = None
         if persona is None:
-            temporal = generar_clave_temporal()
+            temporal = clave_temporal_de(dni)
             persona = CLASES_POR_ROL[rol](dni, nombre, apellido, email)
-            persona.establecer_password(temporal)
+            persona.establecer_password(temporal, temporal=True)
             RepositorioPersonas.registrar(persona, conn=conn, temporal=True)
         nuevo = asignar_rol(persona.id, institucion_id, rol, conn=conn)
         if temporal and con_invitacion:
@@ -135,7 +135,8 @@ def canjear_invitacion(token: str | None) -> tuple[dict | None, str | None]:
         if fila is None:
             return None, "El QR de invitación no es válido o fue reemplazado por uno nuevo. Pedí uno nuevo a Preceptoría."
         if fila["usada_en"]:
-            return None, "Ese QR de invitación ya se usó. Ingresá con tu DNI y tu contraseña."
+            return None, ("Ese QR de invitación ya se usó. Ingresá con tu DNI y tu contraseña (si todavía no "
+                          "creaste una, tu contraseña es tu DNI).")
         if fila["expira_en"] < momento:
             return None, "El QR de invitación venció. Pedí uno nuevo a Preceptoría."
         vigente = conn.execute(
@@ -151,6 +152,15 @@ def canjear_invitacion(token: str | None) -> tuple[dict | None, str | None]:
         if cur.rowcount == 0:  # otro dispositivo la canjeó al mismo tiempo
             return None, "Ese QR de invitación ya se usó. Ingresá con tu DNI y tu contraseña."
     return {"usuario_id": fila["usuario_id"], "institucion_id": fila["institucion_id"], "rol": fila["rol"]}, None
+
+
+def institucion_de_invitacion(token: str | None) -> int | None:
+    """Institución a la que apunta un token de invitación, aunque ya se haya usado o vencido."""
+    if not token or len(token) > 200:
+        return None
+    with get_connection() as conn:
+        fila = conn.execute("SELECT institucion_id FROM invitaciones WHERE token_hash = ?", (_hash(token),)).fetchone()
+    return fila["institucion_id"] if fila else None
 
 
 def invitacion_pendiente(usuario_id: int, institucion_id: int) -> datetime | None:
@@ -180,12 +190,12 @@ def puede_gestionar_clave(usuario_id: int, institucion_id: int, roles_permitidos
 
 def restablecer_clave(usuario_id: int, institucion_id: int | None, rol: str | None,
                       por: int | None = None) -> tuple[str, str | None]:
-    """Nueva clave temporal (cambio obligatorio), cierra sus sesiones y, si hay institución y rol, genera un QR de
+    """Vuelve a la clave temporal (su DNI, de cambio obligatorio), cierra sus sesiones y, si hay institución y rol, genera un QR de
     invitación nuevo (los anteriores quedan anulados)."""
     persona = RepositorioPersonas.obtener(usuario_id)
     if persona is None:
         raise ValueError("La cuenta no existe o está inactiva.")
-    temporal = generar_clave_temporal()
+    temporal = clave_temporal_de(persona.dni)
     RepositorioPersonas.guardar_password(persona, temporal, temporal=True)
     sesiones.cerrar_todas(usuario_id)
     token = crear_invitacion(usuario_id, institucion_id, rol, por) if institucion_id and rol else None
